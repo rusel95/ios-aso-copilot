@@ -32,6 +32,11 @@ Now it is carried to the page, as written, and nothing on the page computes or j
   brand token is a whole word in every script: `сон` is no longer a hit inside `сонник`.
 - **A verdict word the page has no colour for** (`superseded`) is drawn as judged and named in the legend, instead
   of an empty square.
+- **A menu-bar face, SwiftBar** (#7). Per store: hypotheses due, the last rank sweep, links to the page and the
+  folder, and collect, page and publish in Terminal (`assets/swiftbar/`, `references/swiftbar.md`). A store it cannot
+  read leaves the title at `?`, never `✓`.
+- **One rank sweep per machine, enforced.** `ledger.py refresh` holds `~/.cache/ios-aso-copilot/rank-sweep.lock`
+  and refuses a second sweep, whichever command, menu or project starts it; the lock goes with the process.
 
 ---
 

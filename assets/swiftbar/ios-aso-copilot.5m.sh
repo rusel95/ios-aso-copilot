@@ -10,11 +10,8 @@
 # Stores to show: one path per line in ~/.config/ios-aso-copilot/stores (override with ASO_STORES).
 # A store is <app repo>/marketing of the app's main checkout. Setup: install.sh next to this file.
 
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
-PY=$(command -v python3)
-HERE=$("$PY" -c 'import os,sys;print(os.path.dirname(os.path.realpath(sys.argv[1])))' "$0")
-SKILL_DIR="${ASO_SKILL_DIR:-$(cd "$HERE/../.." && pwd)}"
-COPILOT="$SKILL_DIR/scripts/copilot.py"
+HERE=$(cd "$(dirname "$(readlink "$0" || echo "$0")")" && pwd -P)
+. "$HERE/common.sh"
 RUN="$HERE/aso-run.sh"
 CONF="${ASO_STORES:-$HOME/.config/ios-aso-copilot/stores}"
 TODAY=$(date +%F)
@@ -24,7 +21,7 @@ mkdir -p "$HOME/.cache/ios-aso-copilot" && date +%FT%T > "$HOME/.cache/ios-aso-c
 
 stores=()
 if [ -f "$CONF" ]; then
-  while IFS= read -r line; do
+  while IFS= read -r line || [ -n "$line" ]; do         # a last line with no newline is a store too
     line="${line%%#*}"
     line="${line#"${line%%[![:space:]]*}"}"
     line="${line%"${line##*[![:space:]]}"}"
@@ -39,15 +36,17 @@ if [ ${#stores[@]} -eq 0 ]; then
 fi
 
 # One sweep at a time per machine: Apple's search limit is shared by every app and project.
-RUNNING=$(pgrep -f 'copilot\.py (collect|cycle)|ledger\.py.* refresh|rank_audit\.py' | head -1)
+RUNNING=$(sweep_pid)
 
 total_due=0
+unread=0              # a store that could not be read leaves the title unknown, never all clear
 body=""
 add() { body+="$1"$'\n'; }
 
 for S in "${stores[@]}"; do
   name=$(basename "$(dirname "$S")")
   if [ ! -d "$S" ]; then
+    unread=1
     add "$name: store not found | color=red"
     add "--$S"
     continue
@@ -56,28 +55,37 @@ for S in "${stores[@]}"; do
   summary=$("$PY" "$COPILOT" ledger --store "$S" report --as-of "$TODAY" 2>/dev/null | grep -m1 -E '^[0-9]+ judged')
   due=$(sed -n 's/.* \([0-9][0-9]*\) due.*/\1/p' <<<"$summary")
   notshipped=$(sed -n 's/.* \([0-9][0-9]*\) not shipped.*/\1/p' <<<"$summary")
+  [ -n "$due" ] || unread=1
   total_due=$((total_due + ${due:-0}))
 
-  last=$(awk -F, 'NR>1 && $1>m{m=$1} END{print m}' "$S/metrics/ranks.csv" 2>/dev/null)
+  # The newest day a sweep read something: a failed request is not a read (the ledger report counts the same way).
+  last=$(awk -F, 'NR>1 { sub(/\r$/, "") } NR>1 && $1 ~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/ && $NF != "error" && $1 > m { m = $1 }
+                  END { print m }' "$S/metrics/ranks.csv" 2>/dev/null)
   age=""
   if [ -n "$last" ]; then
     then_s=$(date -j -f %F "$last" +%s 2>/dev/null) && age=" ($(( ($(date +%s) - then_s) / 86400 )) d ago)"
   fi
 
-  # The published page: https://<owner>.github.io/<site>/<path>/ from the store's Pages lines.
-  repo=$(sed -n 's/^\*\*Pages repository\*\*: *//p' "$S/config.md" 2>/dev/null | head -1)
-  path=$(sed -n 's/^\*\*Pages path\*\*: *//p' "$S/config.md" 2>/dev/null | head -1)
-  repo="${repo%.git}"
-  url=""
-  if [[ "$repo" =~ ^https://github\.com/([^/]+)/([^/]+)$ ]] && [ -n "$path" ]; then
-    url="https://${BASH_REMATCH[1]}.github.io/${BASH_REMATCH[2]}/${path}/"
-  fi
+  # The published page as `publish` itself names it, then the local page and the folder as file URLs (a space encoded).
+  { read -r url; read -r page; read -r folder; } < <("$PY" - "$S" "$SKILL_DIR/scripts" 2>/dev/null <<'EOF'
+import sys, types
+from pathlib import Path
+sys.path.insert(0, sys.argv[2])
+from aso.commands.ads_actions import pages_target, pages_url
+store = Path(sys.argv[1]).resolve()
+remote, _, path = pages_target(store, types.SimpleNamespace(remote=None, branch=None, path=None))
+page = store / "public" / "index.html"
+print(pages_url(remote, path) or "")
+print(page.as_uri() if page.is_file() else "")
+print(store.as_uri())
+EOF
+)
 
   add "$name · ${due:-?} due · ${notshipped:-?} not shipped"
   add "--Last rank sweep: ${last:-never}${age}"
   [ -n "$url" ] && add "--Open dashboard | href=$url"
-  [ -f "$S/public/index.html" ] && add "--Open local page | href=file://$S/public/index.html"
-  add "--Open store folder | href=file://$S"
+  [ -n "$page" ] && add "--Open local page | href=$page"
+  [ -n "$folder" ] && add "--Open store folder | href=$folder"
   add "-----"
   if [ -n "$RUNNING" ]; then
     add "--Rank sweep running (pid $RUNNING) | color=orange"
@@ -92,6 +100,8 @@ if [ -n "$RUNNING" ]; then
   echo "ASO ⟳"
 elif [ "$total_due" -gt 0 ]; then
   echo "ASO $total_due"
+elif [ "$unread" -eq 1 ]; then
+  echo "ASO ?"
 else
   echo "ASO ✓"
 fi

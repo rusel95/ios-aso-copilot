@@ -5,27 +5,29 @@
 #   page     export + build + check
 #   publish  export + build + check + publish (the owner's standing go is in the store's config.md)
 
-export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
-PY=$(command -v python3)
-HERE=$("$PY" -c 'import os,sys;print(os.path.dirname(os.path.realpath(sys.argv[1])))' "$0")
-SKILL_DIR="${ASO_SKILL_DIR:-$(cd "$HERE/../.." && pwd)}"
-COPILOT="$SKILL_DIR/scripts/copilot.py"
+HERE=$(cd "$(dirname "$(readlink "$0" || echo "$0")")" && pwd -P)
+. "$HERE/common.sh"
 ACTION="${1:-}"
 STORE="${2:-}"
 DAY=$(date +%F)
 
-finish() { echo; read -n 1 -s -r -p "Done ($1). Press any key to close."; echo; exit "$1"; }
+# The menu refreshes when Terminal opens, not when the action ends: ask for it again, then wait for a key.
+finish() {
+  pgrep -x SwiftBar > /dev/null && open -g "swiftbar://refreshallplugins" 2>/dev/null
+  echo; read -n 1 -s -r -p "Done ($1). Press any key to close."; echo; exit "$1"
+}
 step() { echo; echo "▶ $*"; "$@"; }
 
-[ -d "$STORE" ] || { echo "No store at: $STORE"; finish 2; }
+STORE=$(cd "$STORE" 2>/dev/null && pwd -P) || { echo "No store at: ${2:-}"; finish 2; }
 
 case "$ACTION" in
   collect)
-    pid=$(pgrep -f 'copilot\.py (collect|cycle)|ledger\.py.* refresh|rank_audit\.py' | head -1)
+    pid=$(sweep_pid)
     if [ -n "$pid" ]; then
       echo "A sweep is already running (pid $pid). Apple allows one at a time per machine."
       finish 3
     fi
+    cd "$(dirname "$STORE")" || finish 2       # the app repository: the GA4 stage finds the project's .venv from here
     step "$PY" "$COPILOT" collect --ranks --store "$STORE" || finish $?
     ;;
   page | publish)
