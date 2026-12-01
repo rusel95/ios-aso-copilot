@@ -5,11 +5,12 @@ import csv
 import datetime as dt
 import json
 import math
+import os
 import re
 import sys
 from pathlib import Path
 
-from aso.ranks import brand_hit, series
+from aso.ranks import is_brand, series
 from aso.store import (RANK_HEADER, hyp_markets, print_problems, read_brand_tokens, read_hypotheses, read_markets,
                        read_ranks)
 
@@ -17,30 +18,32 @@ from aso.store import (RANK_HEADER, hyp_markets, print_problems, read_brand_toke
 DEFAULT_DELAY = 3.0
 
 
-def is_brand(brands, keyword: str) -> bool:
-    return any(brand_hit(b, keyword) for b in brands)
-
-
 def drop_brand(store: Path) -> int:
     """Remove every brand row from ranks.csv, for a store that tracked brand keys before the rule. Returns how many.
-    The one place a row is deleted: git holds the old file, and a brand row was never evidence. Kept lines are
+    The one place a row is deleted: git holds the old file, and a brand row was never evidence. Kept records are
     written back byte for byte (the file mixes line endings), so the diff shows only what went."""
     target = store / "metrics" / "ranks.csv"
     brands = read_brand_tokens(store)
     if not brands or not target.exists():
         return 0
+    records, taken = [], []
     with target.open(newline="", encoding="utf-8") as fh:
-        lines = fh.read().splitlines(keepends=True)
-
-    def keyword(line: str) -> str:
-        cells = next(csv.reader([line]), [])
-        return cells[2] if len(cells) > 2 else ""
-
-    kept = lines[:1] + [ln for ln in lines[1:] if not is_brand(brands, keyword(ln))]
-    if len(kept) < len(lines):
-        with target.open("w", newline="", encoding="utf-8") as fh:
-            fh.writelines(kept)
-    return len(lines) - len(kept)
+        def lines():
+            for line in fh:
+                taken.append(line)
+                yield line
+        for cells in csv.reader(lines()):        # a quoted field may span lines: a record is every line it took
+            records.append(("".join(taken), cells[2] if len(cells) > 2 else ""))
+            taken.clear()
+    kept = records[:1] + [r for r in records[1:] if not is_brand(brands, r[1])]
+    if len(kept) < len(records):
+        tmp = target.with_name(target.name + ".dropping")        # the ledger is replaced whole or not at all
+        try:
+            tmp.write_text("".join(text for text, _ in kept), encoding="utf-8", newline="")
+            os.replace(tmp, target)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return len(records) - len(kept)
 
 
 def load_snapshot(path: Path):

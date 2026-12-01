@@ -21,7 +21,7 @@ from pathlib import Path
 
 from storefronts import STOREFRONTS
 
-from aso.ranks import brand_hit, demand_label, key_of
+from aso.ranks import demand_label, is_brand, key_of
 from aso.store import (append_changed, demand_lookup, hyp_markets, norm, problem, read_brand_tokens, read_csv,
                        read_hypotheses, read_ranks)
 
@@ -47,13 +47,6 @@ def key_norm(text) -> str:
     """The identity of a query: NFC, case-folded, one space between words. The apostrophe stays as typed, because Apple
     ranks U+0027 and U+2019 apart; `twins` compares them, at read time, with the rank ledger's loose form."""
     return norm(unicodedata.normalize("NFC", text or ""))
-
-
-def is_brand(tokens, keyword) -> bool:
-    """A brand key: a whole-word hit of any `**Brand tokens**` token (`aso.ranks.brand_hit`), so `tidepoolish`
-    is not a hit for `tidepool`. Both sides are NFC, as `Pool.see` reads a key."""
-    keyword = unicodedata.normalize("NFC", keyword or "")
-    return any(brand_hit(unicodedata.normalize("NFC", t), keyword) for t in tokens)
 
 
 def _formula(text) -> bool:
