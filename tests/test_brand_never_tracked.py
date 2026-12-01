@@ -93,7 +93,8 @@ class BrandIsNeverTracked(unittest.TestCase):
                 ",".join(RANK_HEADER) + "\n2026-11-02,de,tidepool,target,1,,,itunes-search-api,200,ok\n"
                 "2026-11-02,de,fotos komprimieren,target,40,,,itunes-search-api,200,ok\n", encoding="utf-8")
             out = store / "snapshots"
-            with mock.patch("subprocess.Popen", side_effect=RuntimeError("no network in a test")):
+            with mock.patch("subprocess.Popen", side_effect=RuntimeError("no network in a test")), \
+                    mock.patch.dict("os.environ", {"XDG_CACHE_HOME": tmp}):      # the sweep lock, not in the real home
                 with self.assertRaises(RuntimeError):
                     refresh(store, "com.example.app", None, False, 3.0, out)
             self.assertEqual((out / "de.keywords.txt").read_text(encoding="utf-8"), "fotos komprimieren\n")

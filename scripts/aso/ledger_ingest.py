@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import fcntl
 import json
 import math
 import os
@@ -252,8 +253,28 @@ def refresh_basket(rows: list, markets_filter, failed_only: bool, brands=()) -> 
     return basket, {key: (r.get("group") or "target") for key, r in latest.items()}
 
 
-def refresh(store: Path, bundle: str, markets_filter, failed_only: bool, delay: float,
-            out_dir: Path):
+def sweep_lock() -> Path:
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "ios-aso-copilot" / "rank-sweep.lock"
+
+
+def refresh(store: Path, bundle: str, markets_filter, failed_only: bool, delay: float, out_dir: Path):
+    """The sweep below, while this process holds the machine's sweep lock. Apple's search limit is one per machine and
+    shared by every app and store, so a second sweep is refused, whichever command or menu started it. The lock goes
+    with the process, so a crashed sweep leaves none behind."""
+    if not math.isfinite(delay) or delay < DEFAULT_DELAY:
+        sys.exit(f"--delay must be at least {DEFAULT_DELAY:.1f} seconds; lower delays are refused")
+    lock = sweep_lock()
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("w") as held:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit("REFUSED refresh: another rank sweep is running on this machine. Apple's search limit is shared by "
+                     "every app, so one runs at a time; run this again when it ends.")
+        return _sweep(store, bundle, markets_filter, failed_only, delay, out_dir)
+
+
+def _sweep(store: Path, bundle: str, markets_filter, failed_only: bool, delay: float, out_dir: Path):
     """Re-query the basket the store already tracks, then ingest it. One command, so that the
     weekly cadence a 21-day window depends on actually happens.
 
@@ -265,8 +286,6 @@ def refresh(store: Path, bundle: str, markets_filter, failed_only: bool, delay: 
     not a guarantee of success. Measured here on 2026-09-08: 6 workers at 0.1s lost 478 of 649
     queries; one worker at 1.0s still lost 135 of 261. Use --failed-only to retry missing observations.
     """
-    if not math.isfinite(delay) or delay < DEFAULT_DELAY:
-        sys.exit(f"--delay must be at least {DEFAULT_DELAY:.1f} seconds; lower delays are refused")
     import subprocess
     rows = read_ranks(store)
     if not rows:

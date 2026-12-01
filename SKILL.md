@@ -222,6 +222,7 @@ is prepared as a diff, queued, and applied only under an authorization that cove
 | The pass, identity, narrow commands, release status | `references/collect.md` |
 | Data contract, files, page, `STATE.md` | `references/export-and-page.md` |
 | Publishing the page, the scheduled pass | `references/publish.md` |
+| Menu bar (SwiftBar), set up or not | `references/swiftbar.md` |
 | Verdicts, evidence rules, drafting | `references/judge.md`, `references/aso-loop.md` |
 | What needs authorization, the queue | `references/actions.md`, `references/commands.md` |
 | Store files and their columns | `references/state-store.md` |
