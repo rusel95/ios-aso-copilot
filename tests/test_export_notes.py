@@ -44,6 +44,15 @@ class VerdictReasoning(unittest.TestCase):
         got = self.read("## Original verdict reasoning — recorded 2026-09-17\n\nBecause.\n")
         self.assertEqual(got, {"date": "2026-09-17", "text": "Because."})
 
+    def test_only_a_real_day_counts_and_it_may_stand_before_the_words(self):
+        self.assertEqual(self.read("## Verdict reasoning (2026-02-30)\n\nBecause.\n"), {"date": None, "text": "Because."})
+        self.assertEqual(self.read("## 2026-10-25 — verdict reasoning, after 2026-10-20\n\nBecause.\n")["date"], "2026-10-25")
+
+    def test_a_heading_inside_a_code_block_is_text(self):
+        got = self.read("## Verdict reasoning\n\nRan:\n\n```bash\n# refresh first\npython3 ledger.py\n```\n\nThen judged.\n")
+        self.assertEqual(got["text"], "Ran:\n\n```bash\n# refresh first\npython3 ledger.py\n```\n\nThen judged.")
+        self.assertIsNone(self.read("```\n## Verdict reasoning\n```\n\nNot a section.\n"))
+
     def test_no_section_or_an_empty_one_is_none(self):
         self.assertIsNone(self.read("## Reasoning\n\nBefore the window.\n"))
         self.assertIsNone(self.read("## Verdict reasoning\n\n## Amendment 2026-11-01\n\nSomething.\n"))
@@ -97,6 +106,29 @@ class Decisions(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             self.assertEqual(export_notes.decisions(Path(tmp), DAY), [])
 
+    def test_an_entry_with_nothing_under_it_is_reported_and_the_export_still_validates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            (store / "decisions.md").write_text("## 2026-10-02 — Stub\n\n## 2026-10-01 — Real\nBody.\n", encoding="utf-8")
+            store_module.PROBLEMS.clear()
+            got = export_notes.notes(store, DAY)
+            self.assertEqual([d["title"] for d in got["decisions"]], ["Real"])
+            self.assertTrue(any("Stub" in why for _, why in store_module.PROBLEMS))
+            store_module.PROBLEMS.clear()
+
+    def test_a_heading_in_a_code_block_does_not_open_an_entry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            (store / "decisions.md").write_text("## 2026-10-01 — Run\n~~~\n## not a heading\n# nor this\n~~~\nDone.\n", encoding="utf-8")
+            store_module.PROBLEMS.clear()
+            (got,) = export_notes.decisions(store, DAY)
+            self.assertEqual(got["text"], "~~~\n## not a heading\n# nor this\n~~~\nDone.")
+            self.assertEqual(store_module.PROBLEMS, [])
+
+    def test_one_long_line_is_cut_and_keeps_its_start(self):
+        text, cut = export_notes.clip("x" * (export_notes.DECISION_CAP + 10), export_notes.DECISION_CAP)
+        self.assertEqual((len(text), cut), (export_notes.DECISION_CAP, True))
+
 
 class CycleReport(unittest.TestCase):
     def test_the_newest_cycle_report_by_the_day_in_its_name(self):
@@ -117,6 +149,14 @@ class CycleReport(unittest.TestCase):
             self.assertIsNone(export_notes.cycle_report(Path(tmp), DAY))
             (reports / "aso_full_cycle_2026-11-03.md").write_text("the one", encoding="utf-8")
             self.assertEqual(export_notes.cycle_report(Path(tmp), DAY)["name"], "aso_full_cycle_2026-11-03.md")
+
+    def test_an_empty_newer_report_gives_way_to_the_one_before(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reports = Path(tmp) / "reports"
+            reports.mkdir()
+            (reports / "aso_cycle_2026-11-03.md").write_text("the one", encoding="utf-8")
+            (reports / "aso_cycle_2026-11-10.md").write_text("  \n", encoding="utf-8")
+            self.assertEqual(export_notes.cycle_report(Path(tmp), DAY)["name"], "aso_cycle_2026-11-03.md")
 
     def test_a_long_report_is_cut_and_says_so(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -175,9 +215,8 @@ class Clean(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = copy_store(tmp)
             edit(store)
-            from aso.dashboard import export as exporter
-            files, _ = exporter.build_all(store, DAY)
-            exporter.write(store, files)
+            files, _ = export.build_all(store, DAY)
+            export.write(store, files)
             return clean.check(store / "data", store)
 
     def append(self, relative: str, text: str):

@@ -8,12 +8,14 @@ ASO.start = function () {
     return now.getFullYear() + "-" + two(now.getMonth() + 1) + "-" + two(now.getDate());
   }
 
+  var shown = null;           // the route on screen: a filter set or cleared on the same page keeps the reader at the list
   function show() {
+    var route = ASO.route(location.hash), list;
     document.getElementById("tabs").innerHTML = ASO.nav(location.hash);
     main.innerHTML = ASO.render(location.hash, payload, today());
-    // a filter on the ledger's list keeps the reader at the list
-    var list = document.getElementById("all-hypotheses");
-    if (location.hash.indexOf("?") > 0 && list) { list.scrollIntoView(); } else { window.scrollTo(0, 0); }
+    list = document.getElementById("all-hypotheses");
+    if (list && (route === shown || location.hash.indexOf("?") > 0)) { list.scrollIntoView(); } else { window.scrollTo(0, 0); }
+    shown = route;
   }
 
   document.getElementById("app-name").textContent = payload.name;

@@ -299,8 +299,18 @@ class HypothesisList(PageCase):
         first = "(payload.hypotheses.hypotheses[0].verdict = 'withheld: no rank signal', payload.hypotheses.hypotheses[0].state = 'judged', 0)"
         markup = self.render("#/ledger", first=first)
         self.assertIn("withheld: no rank signal <strong>1</strong>", markup)
+        self.assertIn('<li><span class="sq m-withheld"></span><strong>1</strong> withheld: no rank signal</li>', markup)   # the legend too
         self.assertEqual(self.js("ASO.markClass('withheld: no rank signal')"), "m-withheld")
         self.assertEqual(self.js("ASO.markClass('')"), "m-judged")
+        self.assertEqual(self.js("ASO.markClass('Worked')"), "m-worked")
+        self.assertEqual(self.js("ASO.markClass('superseded')"), "m-judged")      # a word with no style is drawn, never a gap
+
+    def test_a_store_with_no_hypothesis_says_so(self):
+        self.assertIn("No hypothesis is written yet.", self.read("#/ledger", first="(payload.hypotheses.hypotheses = [], 0)"))
+
+    def test_the_card_names_the_dialog_it_opens_in(self):
+        self.assertIn('<h2 id="figure-title">', self.card("H001"))
+        self.assertIn('<h2 id="figure-title">', self.card("H999"))
 
     def test_the_card_of_a_judged_hypothesis_gives_what_was_said_read_and_concluded(self):
         seen = text_of(self.card("H001"))
@@ -321,7 +331,7 @@ class HypothesisList(PageCase):
 
     def test_a_hypothesis_that_never_shipped_says_so_and_draws_no_chart(self):
         card = self.card("H007")
-        self.assertIn("never went live", text_of(card))
+        self.assertRegex(text_of(card), r"never went live · \d+-day window")
         self.assertNotIn("<polyline", card)
         self.assertNotIn("holds no", text_of(card))                          # only a judged one is owed its reasoning
 
@@ -334,6 +344,7 @@ class HypothesisList(PageCase):
         card = self.card("C001")
         self.assertNotIn("<polyline", card)
         self.assertIn("signal: channel", text_of(card))
+        self.assertIn("Its evidence is in the channel figures of its window.", text_of(card))
 
     def test_an_unknown_hypothesis_says_so(self):
         self.assertIn("No such hypothesis", self.card("H999"))

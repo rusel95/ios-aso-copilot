@@ -167,8 +167,12 @@ ASO.countStates = function (payload) {
 // What a hypothesis is drawn as: its verdict when judged, else its state.
 ASO.mark = function (h) { return h.state === "judged" ? (h.verdict || "judged") : h.state; };
 
-// The style class of a mark. A verdict a person wrote in full ("withheld: no rank signal") is drawn as its first word.
-ASO.markClass = function (mark) { return "m-" + (String(mark).match(/^[a-z-]+/) || ["judged"])[0]; };
+// The style class of a mark. A verdict a person wrote in full ("withheld: no rank signal") is drawn as its first word;
+// a word the page has no style for ("superseded") is drawn as judged, never as an empty gap.
+ASO.markClass = function (mark) {
+  var word = (String(mark).toLowerCase().match(/^[a-z-]+/) || [""])[0];
+  return "m-" + (ASO.MARKS.some(function (m) { return m[0] === word; }) ? word : "judged");
+};
 
 // Text a person wrote in the store, drawn as written: paragraphs kept, hard-wrapped lines joined, list and table lines
 // kept apart. Everything goes through ASO.esc, so nothing in it is ever markup.

@@ -48,8 +48,8 @@ ASO.squares = function (payload) {
   return '<div class="squares">' + all.map(function (h) {
     return '<button class="sq ' + ASO.markClass(ASO.mark(h)) + '" data-hyp="' + ASO.esc(h.id) + '" title="' +
       ASO.esc(h.id + " · " + ASO.markLabel(ASO.mark(h)) + " · " + h.title) + '"></button>';
-  }).join("") + '</div><ul class="legend">' + ASO.MARKS.filter(function (m) { return counts[m[0]]; }).map(function (m) {
-    return '<li><span class="sq m-' + m[0] + '"></span><strong>' + counts[m[0]] + "</strong> " + ASO.esc(m[1]) + "</li>";
+  }).join("") + '</div><ul class="legend">' + ASO.marksHeld(counts).map(function (m) {
+    return '<li><span class="sq ' + ASO.markClass(m) + '"></span><strong>' + counts[m] + "</strong> " + ASO.esc(ASO.markLabel(m)) + "</li>";
   }).join("") + '</ul><p class="lead">Of ' + judged + " judged, " + (counts.worked || 0) + " worked.</p>";
 };
 
@@ -165,27 +165,39 @@ ASO.hypList = function (payload, mark) {
       return '<li><button class="hyp" data-hyp="' + ASO.esc(h.id) + '"><span class="id">' + ASO.esc(h.id) + "</span><span>" + ASO.esc(h.title) +
         '</span><span class="meta">' + ASO.esc(h.markets.join(", ")) + "</span>" + ASO.markDot(ASO.mark(h)) + '<span class="meta">' +
         (h.went_live ? "live " + ASO.esc(h.went_live) : "never shipped") + "</span></button></li>";
-    }).join("") + "</ul>" : '<p class="meta">No hypothesis is ' + ASO.esc(ASO.markLabel(mark)) + ".</p>");
+    }).join("") + "</ul>" : '<p class="meta">' + (mark ? "No hypothesis is " + ASO.esc(ASO.markLabel(mark)) + "." :
+      "No hypothesis is written yet.") + "</p>");
+};
+
+// What a hypothesis declared, as the cards show it.
+ASO.hypTerms = function (h) {
+  return '<dl class="terms">' + [["Queries", h.queries.join(" · ")], ["Prediction", h.prediction], ["Kill criterion", h.kill_criterion],
+    ["Confounds", h.confounds.join(" · ")]].filter(function (pair) { return pair[1]; }).map(function (pair) {
+    return "<dt>" + pair[0] + "</dt><dd>" + ASO.esc(pair[1]) + "</dd>";
+  }).join("") + "</dl>";
+};
+
+ASO.notRanked = function (h) {
+  return '<p class="note">This hypothesis is not judged on rank, so there is no position to draw. Its evidence is in the ' +
+    ASO.esc(h.signal) + " figures of its window.</p>";
 };
 
 // One hypothesis, opened from a square or a row: what it said, what was read, and the reasoning its file gives.
 ASO.hypCard = function (payload, id, today) {
   var h = payload.hypotheses.hypotheses.filter(function (item) { return item.id === id; })[0];
-  if (!h) { return '<h2>No such hypothesis</h2><p><button class="close" data-close="1">Close</button></p>'; }
-  var out = '<h2><span class="id">' + ASO.esc(h.id) + "</span> " + ASO.esc(h.title) + " " + ASO.markDot(ASO.mark(h)) + "</h2>";
+  if (!h) { return '<h2 id="figure-title">No such hypothesis</h2><p><button class="close" data-close="1">Close</button></p>'; }
+  var out = '<h2 id="figure-title"><span class="id">' + ASO.esc(h.id) + "</span> " + ASO.esc(h.title) + " " + ASO.markDot(ASO.mark(h)) + "</h2>";
   out += '<p class="meta">' + (h.went_live ? "live " + ASO.esc(h.went_live) + " · " + h.window_days + "-day window to " + ASO.esc(h.window_end) :
-    "never went live") + " · signal: " + ASO.esc(h.signal) + (h.markets.length ? " · " + ASO.esc(h.markets.join(", ")) : "") + "</p>";
+    "never went live · " + h.window_days + "-day window") + " · signal: " + ASO.esc(h.signal) +
+    (h.markets.length ? " · " + ASO.esc(h.markets.join(", ")) : "") + "</p>";
   if (h.basket) {
     out += '<p class="lead">' + (h.reads_in_window === null ? "" : '<span class="chip">' + h.reads_in_window +
       (h.reads_in_window === 1 ? " read" : " reads") + " inside the window</span> ") + ASO.esc(ASO.basketLine(h)) + "</p>";
     if (h.went_live && h.reads_in_window !== null && h.basket_keys.length) { out += ASO.rankChart(payload, h, today); }
+  } else if (h.signal !== "rank") {
+    out += ASO.notRanked(h);
   }
-  out += '<dl class="terms">';
-  [["Queries", h.queries.join(" · ")], ["Prediction", h.prediction], ["Kill criterion", h.kill_criterion],
-   ["Confounds", h.confounds.join(" · ")]].forEach(function (pair) {
-    if (pair[1]) { out += "<dt>" + pair[0] + "</dt><dd>" + ASO.esc(pair[1]) + "</dd>"; }
-  });
-  out += "</dl>";
+  out += ASO.hypTerms(h);
   if (h.reasoning) {
     out += "<h3>Verdict reasoning" + (h.reasoning.date ? " · " + ASO.esc(h.reasoning.date) : "") + '</h3><div class="prose">' +
       ASO.prose(h.reasoning.text) + "</div>";
@@ -202,8 +214,7 @@ ASO.dueCard = function (payload, h, today) {
     ASO.esc(h.went_live) + " · " + h.window_days + " days · signal: " + ASO.esc(h.signal) +
     (h.markets.length ? " · " + ASO.esc(h.markets.join(", ")) : "") + "</p>";
   if (reads === null) {
-    out += '<p class="note">This hypothesis is not judged on rank, so there is no position to draw. Its evidence is in the ' +
-      ASO.esc(h.signal) + " figures of its window.</p>";
+    out += ASO.notRanked(h);
   } else {
     out += '<p class="lead"><span class="chip' + (reads ? "" : " due") + '">' + reads + (reads === 1 ? " read" : " reads") +
       " inside the window</span> " + ASO.esc(ASO.basketLine(h)) + "</p>" + ASO.rankChart(payload, h, today);
@@ -212,12 +223,7 @@ ASO.dueCard = function (payload, h, today) {
         " of its queries name no tracked key, so nothing was read for them.</p>";
     }
   }
-  out += '<dl class="terms">';
-  [["Queries", h.queries.join(" · ")], ["Prediction", h.prediction], ["Kill criterion", h.kill_criterion],
-   ["Confounds", h.confounds.join(" · ")]].forEach(function (pair) {
-    if (pair[1]) { out += "<dt>" + pair[0] + "</dt><dd>" + ASO.esc(pair[1]) + "</dd>"; }
-  });
-  return out + "</dl></section>";
+  return out + ASO.hypTerms(h) + "</section>";
 };
 
 ASO.pages["#/ledger"] = function (payload, today, hash) {

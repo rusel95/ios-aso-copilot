@@ -27,6 +27,11 @@ Now it is carried to the page, as written, and nothing on the page computes or j
 - **A new entity file, so re-export.** `notes.json` is the fourth entity file and `reasoning` a new key of every
   hypothesis; `build` refuses an older `data/` until `export` has been run again. The contract stays `@1`: the
   producer and the page are one skill.
+- **A brand query is never tracked** (#9). `ledger.py refresh` does not ask Apple for it, `ledger.py ingest` skips
+  it, and `ledger.py drop-brand` removes the rows an older store holds, whole records, through a file it swaps in. A
+  brand token is a whole word in every script: `сон` is no longer a hit inside `сонник`.
+- **A verdict word the page has no colour for** (`superseded`) is drawn as judged and named in the legend, instead
+  of an empty square.
 
 ---
 

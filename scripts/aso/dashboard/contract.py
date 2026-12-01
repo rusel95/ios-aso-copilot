@@ -219,10 +219,9 @@ def check_hypotheses(obj: dict) -> list:
 
 
 def check_text(item, keys: set) -> bool:
-    """A prose entry: exactly `keys`, text non-empty, and a date (when it has the key) a real day or null."""
+    """A prose entry: exactly `keys`, text non-empty, and a date that is a real day or null."""
     return (isinstance(item, dict) and set(item) == keys and isinstance(item["text"], str) and bool(item["text"].strip())
-            and ("date" not in keys or item["date"] is None or as_date(item["date"]) is not None)
-            and (item.get("truncated") in (None, True, False)))
+            and (item["date"] is None or as_date(item["date"]) is not None))
 
 
 def check_keys(obj: dict) -> list:
