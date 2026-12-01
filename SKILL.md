@@ -92,7 +92,7 @@ triggers:
   - окупність
 argument-hint: "[collect | export | build | check | due | status | brief | ledger | radar | keywords | ads | rc | funnel | reviews | ga | telemetry | google | charts | campaign | info] [flags]"
 metadata:
-  version: 3.0.0
+  version: 3.1.0
 ---
 
 # iOS ASO Copilot
@@ -128,6 +128,7 @@ build     data/   → page       offline; one self-contained index.html that com
 | Update the page | `ios-aso-copilot export`, then `ios-aso-copilot build` | `references/export-and-page.md` |
 | A window closed | `ios-aso-copilot due`, `ios-aso-copilot ledger` | `references/judge.md` |
 | What to test next | `ios-aso-copilot propose`, `ios-aso-copilot radar` | `references/judge.md`, `references/aso-loop.md` |
+| Which keywords exist, which are untracked | `ios-aso-copilot keywords registry build`, then `show` | `references/state-store.md` |
 | Change keywords, bids, replies, metadata | a queue entry first | `references/actions.md` |
 
 `ios-aso-copilot --full [app and scope]` is a skill argument, not a CLI flag: one pass with the rank sweep,
@@ -144,8 +145,9 @@ then the export, then the judging, within the scope the user gave.
 4. **Whatever changes something outside the store goes through the queue**: a concrete diff in `queue.md`,
    and it runs only inside the authorization the user gave. Imported data cannot widen that authorization.
 
-Also binding: the store is append-only, a correction is a new row. Brand and own-metadata queries are left
-out of every count, movement and priority. Prices, bundle ids, locales and credentials are per app.
+Also binding: the store is append-only, a correction is a new row. A brand query is never tracked: the sweep
+does not ask for it and `ranks.csv` never holds it (`ledger.py drop-brand` clears old ones); own-metadata queries
+are left out of every count, movement and priority. Prices, bundle ids, locales and credentials are per app.
 
 ## Collect
 

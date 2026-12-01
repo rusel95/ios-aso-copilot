@@ -7,6 +7,34 @@ followed here. Changes are pushed to [github.com/rusel95/ios-aso-copilot](https:
 
 ---
 
+## 3.1.0 — the reasoning on the page
+
+The Ledger tab said which hypotheses worked, and not why. The judgement lived only in the store's markdown files.
+Now it is carried to the page, as written, and nothing on the page computes or judges it.
+
+- **The reasoning behind each verdict.** `hypotheses.json` gains `reasoning`: the latest `Verdict reasoning`
+  section of the hypothesis file (`{date, text}`, or `null`). The newest day in the heading wins; an undated
+  section loses to a dated one. Read as the file stands today, whatever `--as-of` says, like the verdict.
+- **Every hypothesis, and a card for each.** The Ledger lists all of them, newest first, with a filter by verdict or
+  state (`#/ledger?mark=worked`, a link, so it can be shared). A square or a row opens its card: title, verdict, live day
+  and window, prediction, kill criterion, confounds, the reads against the window, and the reasoning.
+- **A Notes tab.** The new `notes.json` carries the newest eight entries of `decisions.md` (dated on or before the
+  day exported) and the latest `reports/*cycle*.md` (by the day in its name). Plain escaped text; a long one is cut at
+  a line end and says so.
+- **`check` reads it too.** The new text sits in `data/`, so the clean check refuses an address, a key or an
+  account identifier in it, by file and kind, never by value; the export masks the store's own identifiers there
+  as it does in a confound.
+- **A new entity file, so re-export.** `notes.json` is the fourth entity file and `reasoning` a new key of every
+  hypothesis; `build` refuses an older `data/` until `export` has been run again. The contract stays `@1`: the
+  producer and the page are one skill.
+- **A brand query is never tracked** (#9). `ledger.py refresh` does not ask Apple for it, `ledger.py ingest` skips
+  it, and `ledger.py drop-brand` removes the rows an older store holds, whole records, through a file it swaps in. A
+  brand token is a whole word in every script: `сон` is no longer a hit inside `сонник`.
+- **A verdict word the page has no colour for** (`superseded`) is drawn as judged and named in the legend, instead
+  of an empty square.
+
+---
+
 ## 3.0.0 — collect, export, page
 
 The skill now has three boundaries. `collect` reads the sources and appends to the store. `export` turns
@@ -85,6 +113,20 @@ self-contained page. The same store and day give the same bytes.
   the most first downloads in the funnel (config.md's first `Charts storefronts` still decides), not the one with
   the most tracked keys: a basket is widest where it is searched, which is not where the app lives. A `Charts
   genres` line with no genre the skill knows says so instead of "list index out of range".
+- **One pool of keywords.** Candidates lived in `ranks.csv`, the tracking lists, `ads/`, the hypotheses' `queries:`
+  and the popularity files, and what `keywords hints`, `keywords competitors` and `google suggest` found was only
+  printed. `keywords registry build` folds all of it, offline, into `keywords/registry.csv`: one logical row per
+  market and query, with where it came from (`sources`), whether the rank ledger tracks it, its latest position and
+  request status, its popularity (`below N` stays unknown, not zero), the hypotheses that name it, and an
+  own-metadata flag (the row is kept and left out of candidates and overlaps). A brand key (a whole-word hit of a
+  config.md brand token) is never tracked: every way in refuses it, and `build` drops one an older registry holds.
+  Append-only, no clock beyond `--as-of`, and a second build appends nothing. `keywords registry show` gives the counts by market and source, the
+  candidates not yet tracked and the largest overlaps; `keywords registry add`, and `--record` on `keywords hints`,
+  `keywords competitors`, `google suggest` and `harvest_keywords.py`, put what the network found into it with its
+  source. The two apostrophes stay two rows (U+0027 and U+2019 are two queries to Apple); `show` lists the pairs.
+  `add` takes only what a network command finds, and refuses (and names) a term starting with `=`, `+`, `-` or `@`; a key a
+  tracking list names is not shown as a candidate; a file with no `text` column, an unreadable text file, a basket for a market
+  that is no storefront and a store with no brand tokens are reported, not skipped quietly.
 
 **Changed behaviour to know about.** The pass pulls the funnel with the skill's own `pull_funnel.py` even
 when the app's store carries a script of that name: only the skill's collector writes closed Monday weeks,
