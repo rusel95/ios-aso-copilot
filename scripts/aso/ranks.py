@@ -25,17 +25,41 @@ def band(pos):
     return BEYOND
 
 
+NO_SPACE = ("CJK", "HIRAGANA", "KATAKANA", "THAI", "LAO", "KHMER", "MYANMAR")     # scripts written without spaces
+
+
+def _script(ch: str) -> str:
+    return unicodedata.name(ch, "").split(" ")[0]
+
+
+def _joins(neighbour: str, edge: str) -> bool:
+    """True when `neighbour`, next to the token's letter `edge`, carries on the same word: a digit, or a letter of
+    the same script in a script written with spaces. `сонник` is one word; `pixel写真` is two."""
+    if not neighbour.isalnum():
+        return False
+    if neighbour.isdigit() or not edge.isalpha():
+        return True
+    return _script(neighbour) not in NO_SPACE and _script(neighbour) == _script(edge)
+
+
 def brand_hit(token: str, keyword: str) -> bool:
     """A brand token is a whole word. `pixel` is the app's name; `pixelator` is a generic query that merely
     contains it, and a substring test once dropped hundreds of tracked pairs from section C."""
-    token, keyword = token.casefold(), keyword.casefold()
-    at = keyword.find(token)
+    token, keyword = token.casefold(), (keyword or "").casefold()
+    at = keyword.find(token) if token else -1
     while at != -1:
         before, after = keyword[at - 1:at], keyword[at + len(token):at + len(token) + 1]
-        if not (before.isascii() and before.isalnum()) and not (after.isascii() and after.isalnum()):
+        if not (before and _joins(before, token[0])) and not (after and _joins(after, token[-1])):
             return True
         at = keyword.find(token, at + 1)
     return False
+
+
+def is_brand(tokens, keyword) -> bool:
+    """A brand key: a whole-word hit of any `**Brand tokens**` token, so `tidepoolish` is not a hit for `tidepool`.
+    Both sides are NFC, as the keyword registry reads a key."""
+    keyword = unicodedata.normalize("NFC", keyword or "")
+    return any(brand_hit(unicodedata.normalize("NFC", t), keyword) for t in tokens)
 
 
 def key_of(market: str, keyword: str) -> tuple:

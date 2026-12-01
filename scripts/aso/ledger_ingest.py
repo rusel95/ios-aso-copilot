@@ -5,16 +5,45 @@ import csv
 import datetime as dt
 import json
 import math
+import os
 import re
 import sys
 from pathlib import Path
 
-from aso.ranks import brand_hit, series
+from aso.ranks import is_brand, series
 from aso.store import (RANK_HEADER, hyp_markets, print_problems, read_brand_tokens, read_hypotheses, read_markets,
                        read_ranks)
 
 # Apple documents an approximate, changeable limit; this 3s minimum is a local guard, not a guarantee.
 DEFAULT_DELAY = 3.0
+
+
+def drop_brand(store: Path) -> int:
+    """Remove every brand row from ranks.csv, for a store that tracked brand keys before the rule. Returns how many.
+    The one place a row is deleted: git holds the old file, and a brand row was never evidence. Kept records are
+    written back byte for byte (the file mixes line endings), so the diff shows only what went."""
+    target = store / "metrics" / "ranks.csv"
+    brands = read_brand_tokens(store)
+    if not brands or not target.exists():
+        return 0
+    records, taken = [], []
+    with target.open(newline="", encoding="utf-8") as fh:
+        def lines():
+            for line in fh:
+                taken.append(line)
+                yield line
+        for cells in csv.reader(lines()):        # a quoted field may span lines: a record is every line it took
+            records.append(("".join(taken), cells[2] if len(cells) > 2 else ""))
+            taken.clear()
+    kept = records[:1] + [r for r in records[1:] if not is_brand(brands, r[1])]
+    if len(kept) < len(records):
+        tmp = target.with_name(target.name + ".dropping")        # the ledger is replaced whole or not at all
+        try:
+            tmp.write_text("".join(text for text, _ in kept), encoding="utf-8", newline="")
+            os.replace(tmp, target)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return len(records) - len(kept)
 
 
 def load_snapshot(path: Path):
@@ -50,6 +79,11 @@ def load_snapshot(path: Path):
 
 def ingest(store: Path, path: Path, date: str, source: str, depth, group: str):
     rows, rejected = load_snapshot(path)
+    brands = read_brand_tokens(store)
+    tracked = [r for r in rows if not is_brand(brands, r[1])]
+    if len(tracked) < len(rows):
+        print(f"skipped {len(rows) - len(tracked)} brand queries: a brand is never tracked", file=sys.stderr)
+    rows = tracked
     if rejected:
         print(f"REFUSED {len(rejected)} rows: position deeper than the result list that query "
               f"returned (stale value carried across snapshots), e.g. {rejected[:3]}", file=sys.stderr)
@@ -98,7 +132,7 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
         sys.exit("--queries is required: an experiment with no basket cannot be judged")
     # 0. Brand queries are strictly excluded: they measure indexation only, never demand or acquisition.
     brands = read_brand_tokens(store)
-    brand_queries = [q for q in queries if any(brand_hit(b, q) for b in brands)]
+    brand_queries = [q for q in queries if is_brand(brands, q)]
     if brand_queries:
         sys.exit(f"Refusing to draft: {brand_queries} contains brand token(s). "
                  f"Brand queries measure indexation only, not demand. "
@@ -200,7 +234,7 @@ def ingest_by_observed_day(store: Path, snapshot: dict, group: str = "target", g
     return new
 
 
-def refresh_basket(rows: list, markets_filter, failed_only: bool) -> tuple:
+def refresh_basket(rows: list, markets_filter, failed_only: bool, brands=()) -> tuple:
     """({market: [keywords]}, {(market, keyword): group}) to ask again. A key's newest observation decides: by its
     date, then by its line, because history ingested after the fact sits below newer rows in the file."""
     latest = {}
@@ -209,6 +243,8 @@ def refresh_basket(rows: list, markets_filter, failed_only: bool) -> tuple:
     basket = {}
     for (market, keyword), r in latest.items():
         if markets_filter and market not in markets_filter:
+            continue
+        if is_brand(brands, keyword):
             continue
         if failed_only and r["status"] != "error":
             continue
@@ -235,7 +271,7 @@ def refresh(store: Path, bundle: str, markets_filter, failed_only: bool, delay: 
     rows = read_ranks(store)
     if not rows:
         sys.exit("nothing tracked yet: ingest a snapshot before refreshing")
-    basket, groups = refresh_basket(rows, markets_filter, failed_only)
+    basket, groups = refresh_basket(rows, markets_filter, failed_only, read_brand_tokens(store))
     if not basket:
         print("nothing to refresh with those filters")
         return 0
