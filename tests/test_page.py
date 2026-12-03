@@ -173,6 +173,17 @@ class Overview(PageCase):
         self.assertRegex(charts, r"#87</span></span></li></ul><details><summary>1 chart with no position</summary>")
         self.assertLess(markup.index("Category charts"), markup.index("Sources and their age"))
 
+    def test_a_chart_request_that_failed_is_not_a_chart_the_app_is_absent_from(self):
+        fail = ("(payload.snapshots.forEach(function (s) { ((s.families.charts || {}).rows || []).forEach(function (r) { "
+                "if (KEEP) { r.status = 'error'; r.position = null; } }); }), 0)")
+        charts = text_of(self.block("#/", "Category charts", self.render("#/", first=fail.replace("KEEP", "true"))))
+        self.assertIn("No chart could be read.", charts)                      # every request failed: nothing is known
+        self.assertIn("2 requests failed", charts)
+        self.assertNotIn("In none", charts)
+        charts = text_of(self.block("#/", "Category charts", self.render("#/", first=fail.replace("KEEP", "r.market === 'us'"))))
+        self.assertIn("In none of the 1 chart read.", charts)
+        self.assertIn("1 chart with no position · 1 request failed", charts)
+
     def test_summary_blocks_link_to_their_tabs(self):
         markup = self.render("#/")
         for route in ("#/ledger", "#/keywords", "#/funnel"):

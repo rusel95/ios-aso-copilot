@@ -221,8 +221,9 @@ def read_hypotheses(store: Path, kinds=("H",)):
             if field:
                 key = field.group(1)
                 # frontmatter written from the template keeps its inline "# what this field means"
-                value = re.sub(r"\s+#.*$", "", field.group(2)).strip().strip(">|").strip()
-                meta[key] = value
+                value = re.sub(r"\s+#.*$", "", field.group(2)).strip()
+                # `>` or `|` alone opens a block and is no value; at the end of prose ("Continue >") it is text
+                meta[key] = "" if re.fullmatch(r"[>|][+-]?[1-9]?", value) else value
             elif key and line.strip():
                 meta[key] = (meta[key] + " " + line.strip()).strip()
         meta["_path"] = path.name

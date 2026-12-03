@@ -106,6 +106,28 @@ class DraftCommand(unittest.TestCase):
             text = (store / "hypotheses" / "H008-us-tide-café.md").read_text(encoding="utf-8")
             self.assertIn("tide café: now 12", text)
 
+    def test_a_file_the_reader_skips_still_holds_its_id_and_is_never_written_over(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            broken = store / "hypotheses" / "H008-us-moon-phase.md"          # no frontmatter: not in the ledger, and still a file
+            broken.write_text("notes, never finished\n", encoding="utf-8")
+            code, out, err = self.draft(store, "us", "moon phase")
+            self.assertEqual(code, 0, out + err)
+            self.assertEqual(broken.read_text(encoding="utf-8"), "notes, never finished\n")
+            self.assertTrue((store / "hypotheses" / "H009-us-moon-phase.md").is_file())
+
+    def test_a_query_names_the_key_the_ledger_judges_not_a_measurable_look_alike(self):
+        """`tide café` returns nothing and `Tide Café` has a position: the lowercase query is the first key, and unmeasurable."""
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            with (store / "metrics" / "ranks.csv").open("a", encoding="utf-8") as ranks:
+                ranks.write("2026-11-09,us,Tide Café,target,12,,,itunes-search-api,200,ok\n"
+                            "2026-11-09,us,tide café,target,,,,itunes-search-api,200,no-results\n")
+            code, out, err = self.draft(store, "us", "tide café")
+            self.assertNotEqual(code, 0)
+            self.assertIn("no successful observation", err)
+            self.assertEqual(list((store / "hypotheses").glob("H008*")), [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 from aso.ledger_state import in_flight, verdict_of
-from aso.ranks import is_brand, loose_index, resolve_key, series
+from aso.ranks import is_brand, loose_index, resolve_key, series, zero_result_keys
 from aso.store import (RANK_HEADER, hyp_markets, print_problems, read_brand_tokens, read_hypotheses, read_markets,
                        read_ranks)
 
@@ -130,7 +130,8 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
     only by a file, so two drafts printed and not saved would both be handed the same one.
     """
     as_of = as_of or dt.date.today()
-    pairs, markets, hyps = series(read_ranks(store, as_of)), read_markets(store), read_hypotheses(store)
+    rows = read_ranks(store, as_of)
+    pairs, markets, hyps = series(rows), read_markets(store), read_hypotheses(store)
     market = market.lower()
     queries = [q.strip().lower() for q in queries if q.strip()]
     if not queries:
@@ -146,7 +147,9 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
     # 1. Refuse first, scaffold second. This is the failure this store already has nine of.
     # A row whose only observation is a failed request is a term we tried to look up, not one we
     # measured. Drafting against it opens a window on nothing, same as no row at all.
-    tracked = set(pairs)
+    # every key the store tracks, the ones Apple returns nothing for too: a query names here the key the ledger will
+    # judge it by, so a spelling that is unmeasurable is refused, not swapped for a measurable look-alike
+    tracked = set(pairs) | set(zero_result_keys(rows))
     index = loose_index(tracked)
     key = {q: resolve_key(tracked, index, market, q) for q in queries}     # a key is stored as first written: "Tide Café"
     unmeasurable = [q for q in queries if not any(o["status"] != "error" for o in pairs.get(key[q], []))]
@@ -165,7 +168,9 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
                if q in queries}
     judged = [(h["id"], verdict_of(h)) for h in hyps if verdict_of(h) and market in hyp_markets(h)]
 
-    ids = [int(re.sub(r"\D", "", h.get("id") or "0") or 0) for h in hyps]
+    # an id is held by its file, readable or not: one with broken frontmatter is skipped by the reader and still there
+    held = [int(found[1]) for found in (re.match(r"H(\d+)", p.name) for p in (store / "hypotheses").glob("H[0-9]*.md")) if found]
+    ids = [int(re.sub(r"\D", "", h.get("id") or "0") or 0) for h in hyps] + held
     hid = f"H{max(ids + [0]) + 1:03d}"
     opens, closes = as_of, as_of + dt.timedelta(days=window)
 
@@ -204,9 +209,18 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
         lines.append("\nQueries already claimed by another hypothesis: "
                      + ", ".join(f"{q} → {i}" for q, i in claimed.items())
                      + ". Sharing a query means neither verdict is attributable.")
-    out = out or store / "hypotheses" / f"{hid}-{market}-{re.sub(r'[^\w]+', '-', queries[0]).strip('-')}.md"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    text = "\n".join(lines) + "\n"
+    if out:
+        out.write_text(text, encoding="utf-8")
+    else:
+        slug = re.sub(r"[^\w]+", "-", queries[0]).strip("-")      # not inside the f-string: a backslash there needs Python 3.12
+        out = store / "hypotheses" / f"{hid}-{market}-{slug}.md"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            with out.open("x", encoding="utf-8") as new:           # created, never written over a file that is there
+                new.write(text)
+        except FileExistsError:
+            sys.exit(f"Refusing to draft: {out} already exists.")
     print(f"drafted {hid} → {out}")
     return hid
 

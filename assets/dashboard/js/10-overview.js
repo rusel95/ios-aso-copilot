@@ -105,10 +105,14 @@ ASO.pages["#/"] = function (payload, today) {
   }
   var placed = charts ? charts.rows.filter(function (r) { return r.status === "ok"; }) : [];
   var rest = charts ? charts.rows.filter(function (r) { return r.status !== "ok"; }) : [];
+  // a request that failed read nothing: it is counted apart, and a reading of failures only says nothing of absence
+  var failed = rest.filter(function (r) { return r.status === "error"; }).length, absent = rest.length - failed;
+  function count(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
   out += '<section class="block">\n<h2>Category charts</h2>' + (charts ? '<p class="meta">read on ' + ASO.esc(charts.family.fetched_at) + " " +
-    ASO.age(charts.family.fetched_at, today) + "</p>" + (placed.length ? chartRows(placed) : '<p class="lead">In none of the ' +
-      charts.rows.length + " charts read.</p>") + (rest.length ? "<details><summary>" + rest.length + " chart" + (rest.length === 1 ? "" : "s") +
-      " with no position</summary>" + chartRows(rest) + "</details>" : "") :
+    ASO.age(charts.family.fetched_at, today) + "</p>" + (placed.length ? chartRows(placed) : '<p class="lead">' + (absent ? "In none of the " +
+      count(absent, "chart") + " read." : "No chart could be read.") + "</p>") + (rest.length ? "<details><summary>" +
+      [absent ? count(absent, "chart") + " with no position" : "", failed ? count(failed, "request") + " failed" : ""]
+        .filter(Boolean).join(" · ") + "</summary>" + chartRows(rest) + "</details>" : "") :
     ASO.gapNote({ code: "no_source", reason: "No data file holds a reading of it." })) + "</section></div>";
   return out + '<section class="strip"><h2 class="cap">Sources and their age · stale is older than ' + ASO.STALE_AFTER +
     " days</h2>" + ASO.sources(payload, today) + "</section>";
