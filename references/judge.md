@@ -25,6 +25,20 @@ The reader asks three things, in this order, and the answer opens with them. The
    `draft`), each with what it changes and what it waits for; then the ones this run proposes. A run that proposes
    nothing says why.
 
+One entry, as an example to follow (an invented app and invented figures). The verdict comes first: it is what the
+reader looks for. Then what was changed, what was predicted against what was read, the one reason, and what happens
+to the change now.
+
+```text
+H001 · worked · us · live 2026-10-06, window to 2026-10-27
+Changed: the us title leads with "tide tracker".
+Predicted: both queries inside the top 100. Read: tide tracker entered at #40, tide times #120 → #60.
+Why: both keys moved up inside the window and nothing else in the listing changed.
+Now: the title stays.
+```
+
+A hypothesis that did not work is written the same way, with the same weight: `no-effect` and `adverse` are results.
+
 An id alone describes nothing: every hypothesis named in an answer carries what it changes, in words. The page shows
 the same three lists on the Ledger tab (Judge, In flight, Planned), so a reply and the page can be read side by side.
 
