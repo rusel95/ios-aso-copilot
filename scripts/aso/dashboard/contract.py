@@ -184,7 +184,7 @@ def check_rows(label: str, rows, columns: list) -> list:
 
 
 STATES = ("judged", "due", "open", "not-shipped")
-HYPOTHESIS_KEYS = {"id", "kind", "title", "markets", "queries", "status", "verdict", "signal", "went_live", "window_days",
+HYPOTHESIS_KEYS = {"id", "kind", "title", "change", "mechanism", "markets", "queries", "status", "verdict", "signal", "went_live", "window_days",
                    "window_end", "state", "age_days", "days_past_window", "reads_in_window", "basket", "basket_keys",
                    "prediction", "kill_criterion", "confounds", "reasoning"}
 BASKET_KEYS = {"up", "down", "flat", "unpaired", "unmeasurable"}
@@ -207,6 +207,8 @@ def check_hypotheses(obj: dict) -> list:
             problems.append(f"{label}: kind must be H or C and state one of {', '.join(STATES)}")
         if h["basket"] is not None and (not isinstance(h["basket"], dict) or set(h["basket"]) != BASKET_KEYS):
             problems.append(f"{label}: basket must be null or hold {', '.join(sorted(BASKET_KEYS))}")
+        if not all(h[k] is None or isinstance(h[k], str) for k in ("change", "mechanism")):
+            problems.append(f"{label}: change and mechanism must be text or null")
         if any(h[k] is not None and as_date(h[k]) is None for k in ("went_live", "window_end")):
             problems.append(f"{label}: went_live and window_end must be dates or null")
         if not all(isinstance(h[k], list) for k in ("markets", "queries", "confounds", "basket_keys")):

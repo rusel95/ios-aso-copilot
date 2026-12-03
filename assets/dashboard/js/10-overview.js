@@ -1,4 +1,4 @@
-// Overview: how old each source is, six headline figures, and one summary block per tab.
+// Overview: six headline figures, one summary block per tab, and how old each source is.
 ASO.SOURCES = [["Keyword ranks", "ranks"], ["Store funnel", "store_funnel"], ["Install lifecycle", "lifecycle"],
                ["Money", "money"], ["Apple Ads", "ads"], ["In-app", "in_app"], ["Subscriptions", "subscriptions"],
                ["Ratings and reviews", "ratings"], ["Apple search popularity", "demand"]];
@@ -64,8 +64,7 @@ ASO.BANDS = [["top10", "Top 10"], ["top30", "11–30"], ["top100", "31–100"], 
 
 ASO.pages["#/"] = function (payload, today) {
   var counts = ASO.countStates(payload), sweep = ASO.last(ASO.fullSweeps(payload));
-  var out = '<section class="strip"><h2 class="cap">Sources and their age · stale is older than ' + ASO.STALE_AFTER +
-    " days</h2>" + ASO.sources(payload, today) + "</section>" + ASO.headlineTiles(payload);
+  var out = ASO.headlineTiles(payload);
 
   out += '<div class="blocks"><section class="block"><h2>Hypotheses</h2><p class="lead">' +
     (counts.due || 0) + " due · " + (counts.open || 0) + " open · " + (counts["not-shipped"] || 0) + " not shipped</p>" +
@@ -96,11 +95,21 @@ ASO.pages["#/"] = function (payload, today) {
       return "<dt>" + ASO.esc(ASO.spec(payload, key).title) + "</dt><dd>" + ASO.figure(payload, key, ASO.last(ASO.series(payload, key))) + "</dd>";
     }).join("") + "</dl></section>";
 
+  // a chart the app is in is the news; the charts it is not in are one line to open, not ninety rows
   var charts = ASO.listOf(payload, "charts", "rows");
-  out += '<section class="block">\n<h2>Category charts</h2>' + (charts ? '<p class="meta">read on ' + ASO.esc(charts.family.fetched_at) + " " +
-    ASO.age(charts.family.fetched_at, today) + '</p><ul class="rows two">' + charts.rows.map(function (r) {
+  function chartRows(rows) {
+    return '<ul class="rows two">' + rows.map(function (r) {
       return '<li><span class="id">' + ASO.esc(r.market) + "</span> <span>" + ASO.esc(r.genre) + " " + ASO.esc(r.chart_type) + ' <span class="mono strong">' +
         (r.status === "ok" ? "#" + r.position : r.status === "error" ? "request failed" : "not in the chart") + "</span></span></li>";
-    }).join("") + "</ul>" : ASO.gapNote({ code: "no_source", reason: "No data file holds a reading of it." })) + "</section></div>";
-  return out;
+    }).join("") + "</ul>";
+  }
+  var placed = charts ? charts.rows.filter(function (r) { return r.status === "ok"; }) : [];
+  var rest = charts ? charts.rows.filter(function (r) { return r.status !== "ok"; }) : [];
+  out += '<section class="block">\n<h2>Category charts</h2>' + (charts ? '<p class="meta">read on ' + ASO.esc(charts.family.fetched_at) + " " +
+    ASO.age(charts.family.fetched_at, today) + "</p>" + (placed.length ? chartRows(placed) : '<p class="lead">In none of the ' +
+      charts.rows.length + " charts read.</p>") + (rest.length ? "<details><summary>" + rest.length + " chart" + (rest.length === 1 ? "" : "s") +
+      " with no position</summary>" + chartRows(rest) + "</details>" : "") :
+    ASO.gapNote({ code: "no_source", reason: "No data file holds a reading of it." })) + "</section></div>";
+  return out + '<section class="strip"><h2 class="cap">Sources and their age · stale is older than ' + ASO.STALE_AFTER +
+    " days</h2>" + ASO.sources(payload, today) + "</section>";
 };

@@ -167,6 +167,12 @@ class Overview(PageCase):
         self.assertIn("Not stored yet", text_of(self.block("#/", "Category charts", markup)))
         self.assertNotIn('<button class="fig"', self.block("#/", "Ratings and reviews", markup))
 
+    def test_the_charts_the_app_is_not_in_are_folded_and_the_sources_come_last(self):
+        markup = self.render("#/")
+        charts = self.block("#/", "Category charts", markup)
+        self.assertRegex(charts, r"#87</span></span></li></ul><details><summary>1 chart with no position</summary>")
+        self.assertLess(markup.index("Category charts"), markup.index("Sources and their age"))
+
     def test_summary_blocks_link_to_their_tabs(self):
         markup = self.render("#/")
         for route in ("#/ledger", "#/keywords", "#/funnel"):
@@ -223,6 +229,23 @@ class Ledger(PageCase):
         self.assertEqual(text_of(rows[0]), "us moon phase open hypothesis, not yet dominant #30 14.00")
         self.assertEqual(len(rows), 5)
         self.assertIn("tide tracker", text_of(rows[1]))                       # 11.25 comes second
+
+    def test_what_is_in_flight_and_what_is_planned_are_rows_that_open_their_card(self):
+        flying, planned = self.card("In flight"), self.card("Planned")
+        self.assertEqual(re.findall(r'<button class="hyp short" data-hyp="([A-Z]\d+)">', flying), ["H006"])
+        self.assertIn("H006 us surf forecast us keywords gain surf forecast ends 2026-11-26", text_of(flying))
+        self.assertNotIn("d left", self.block("#/ledger", "In flight", self.render("#/ledger", "2026-12-03")))    # no count from the reader's clock
+        self.assertEqual(re.findall(r'<button class="hyp short" data-hyp="([A-Z]\d+)">', planned), ["H007"])
+        self.assertIn("1 written and not shipped H007 us paywall timing us paywall moves after the first chart draft", text_of(planned))
+
+    def test_the_planned_ones_nearest_to_the_store_come_first_and_the_rest_are_a_link(self):
+        first = ("(payload.hypotheses.hypotheses = ['draft', 'queued', 'idea', 'staged', 'draft', 'draft', 'draft', 'draft', 'draft', 'draft', "
+                 "'draft', 'draft'].map(function (status, n) { return { id: 'H' + (100 + n), title: 't', change: null, markets: [], "
+                 "state: 'not-shipped', status: status }; }), 0)")
+        planned = self.block("#/ledger", "Planned", self.render("#/ledger", first=first))
+        self.assertEqual(re.findall(r'data-hyp="(H\d+)"', planned)[:4], ["H103", "H101", "H100", "H104"])
+        self.assertEqual(len(re.findall(r"data-hyp=", planned)), 10)
+        self.assertIn('<a href="#/ledger?mark=not-shipped">All 12 not shipped</a>', planned)
 
     def test_one_square_per_hypothesis(self):
         markup = self.render("#/ledger")
@@ -315,6 +338,7 @@ class HypothesisList(PageCase):
     def test_the_card_of_a_judged_hypothesis_gives_what_was_said_read_and_concluded(self):
         seen = text_of(self.card("H001"))
         for words in ("H001 us tide tracker title worked", "live 2026-10-06 · 21-day window to 2026-10-27", "signal: rank",
+                      "Change us title leads with tide tracker", "Mechanism Invented for the sample store.",
                       "Queries tide tracker · tide times", "Prediction", "Kill criterion", "Verdict reasoning · 2026-10-28",
                       "Judged 2026-10-28: `worked`."):
             self.assertIn(words, seen)
@@ -431,6 +455,7 @@ class Keywords(PageCase):
 
     def test_every_tracked_key_has_a_row(self):
         markup = self.render("#/keywords")
+        self.assertIn("<details><summary>12 keys on 4 sweep dates</summary>", markup)       # folded: a store holds a thousand
         rows = re.findall(r'<tr class="key( is-brand)?">(.*?)</tr>', markup, re.S)
         self.assertEqual(len(rows), 12)
         self.assertEqual(len([r for r in rows if r[0]]), 2)

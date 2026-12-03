@@ -36,6 +36,7 @@ class Hypotheses(unittest.TestCase):
         self.assertEqual(h["confounds"], [])
         self.assertEqual(h["basket_keys"], [["ua", "графік припливів"], ["ua", "приплив"]])
         self.assertTrue(h["prediction"] and h["kill_criterion"])
+        self.assertEqual((h["change"], h["mechanism"]), ("ua subtitle and keywords use the tide phrases", "Invented for the sample store."))
 
     def test_a_channel_hypothesis_has_a_state_and_no_basket(self):
         c = self.by_id()["C001"]

@@ -108,10 +108,30 @@ class TwoSpellingsTrackedApart(unittest.TestCase):
         self.assertEqual(self.basket("a'b", pairs={}, empty=frozenset({("ua", "a\u2019b")}))["unmeasurable"], 1)
 
 
+class Closed(unittest.TestCase):
+    def test_an_abandoned_hypothesis_is_closed_not_waiting_to_ship(self):
+        dropped = {"id": "H900", "markets": "us", "queries": "moon phase", "status": "abandoned", "_path": "H900-us-dropped-idea.md"}
+        found = states(extra=[dropped])["H900"]
+        self.assertEqual((found["state"], found["verdict"], found["title"]), ("judged", "abandoned", "us dropped idea"))
+
+    def test_a_channel_experiment_is_not_an_incomplete_rank_record(self):
+        found = states(extra=[{"id": "C900", "status": "live", "went_live": "2026-11-01", "_path": "C900-a-post.md"}])["C900"]
+        self.assertEqual((found["basket"], found["basket_reason"]), (None, "channel"))
+
+
 class Priority(unittest.TestCase):
-    def rows(self):
+    def rows(self, hyps=None):
         ranks = read_ranks(SAMPLE)
-        return priority(series(ranks), read_markets(SAMPLE), read_hypotheses(SAMPLE), read_brand_tokens(SAMPLE), None)
+        return priority(series(ranks), read_markets(SAMPLE), read_hypotheses(SAMPLE) if hyps is None else hyps,
+                        read_brand_tokens(SAMPLE), None)
+
+    def test_only_a_live_unjudged_hypothesis_holds_its_storefront(self):
+        def status(**fields):
+            return self.rows([{"id": "H900", "markets": "us", **fields}])[0]["status"]
+        self.assertEqual(status(went_live="2026-11-05"), "open hypothesis, not yet dominant")
+        self.assertEqual(status(status="draft"), "UNCLAIMED")                                    # written, never shipped
+        self.assertEqual(status(went_live="2026-11-05", verdict="worked"), "UNCLAIMED")
+        self.assertEqual(status(went_live="2026-11-05", status="abandoned"), "UNCLAIMED")
 
     def test_priority_order(self):
         top = self.rows()[0]

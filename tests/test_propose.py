@@ -69,6 +69,43 @@ class ProposeCommand(unittest.TestCase):
             self.assertRegex(out, r'ledger\.py --store \S+ draft --market ua --queries "[^"]+"')
             self.assertNotIn("tidepool", out.lower().split("1. ua", 1)[1])     # a brand key is never a target
 
+    def test_a_draft_already_written_for_the_storefront_is_described(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            path = store / "hypotheses" / "H006-us-surf-forecast.md"         # the window in flight in us gets its verdict
+            path.write_text(re.sub(r"(?m)^verdict:.*$", "verdict: no-effect", path.read_text(encoding="utf-8"), count=1), encoding="utf-8")
+            code, out, _ = run("copilot.py", "propose", "--store", str(store), "--as-of", "2026-11-14")
+            self.assertEqual(code, 0)
+            self.assertIn("already drafted, never shipped: H007", out)
+            self.assertIn("   H007 (draft) us paywall timing: us paywall moves after the first chart", out)
+
+
+class DraftCommand(unittest.TestCase):
+    def draft(self, store, market, queries):
+        return run("ledger.py", "--store", str(store), "--as-of", "2026-11-14", "draft", "--market", market, "--queries", queries)
+
+    def test_a_draft_is_written_into_the_store_so_its_id_is_taken(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            code, out, err = self.draft(store, "us", "moon phase")
+            self.assertEqual(code, 0, out + err)
+            written = store / "hypotheses" / "H008-us-moon-phase.md"
+            self.assertIn("id: H008", written.read_text(encoding="utf-8"))
+            self.assertIn("drafted H008", out)
+            self.draft(store, "us", "tide times")
+            self.assertTrue((store / "hypotheses" / "H009-us-tide-times.md").is_file())       # the next one, not H008 again
+
+    def test_a_key_stored_with_capitals_is_found(self):
+        """`propose` prints a key as the store holds it; the draft line it gives must not be refused for its case."""
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            with (store / "metrics" / "ranks.csv").open("a", encoding="utf-8") as ranks:
+                ranks.write("2026-11-09,us,Tide Café,target,12,,,itunes-search-api,200,ok\n")
+            code, out, err = self.draft(store, "us", "Tide Café")
+            self.assertEqual(code, 0, out + err)
+            text = (store / "hypotheses" / "H008-us-tide-café.md").read_text(encoding="utf-8")
+            self.assertIn("tide café: now 12", text)
+
 
 if __name__ == "__main__":
     unittest.main()

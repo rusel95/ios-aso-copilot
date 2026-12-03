@@ -19,6 +19,22 @@ def basket_queries(h: dict) -> list:
     return [q.strip().lower() for q in (h.get("queries") or "").split(";") if q.strip()]
 
 
+def verdict_of(h: dict) -> str:
+    """What a hypothesis is closed with: the verdict written, or `abandoned` when its status says it was dropped
+    before one. Empty while it is still to ship or to judge."""
+    return (h.get("verdict") or "").strip() or ("abandoned" if (h.get("status") or "").strip() == "abandoned" else "")
+
+
+def in_flight(h: dict) -> bool:
+    """Public and not closed. A draft that never shipped is not in flight: the store holds nothing of it to measure."""
+    return parse_date(h.get("went_live")) is not None and not verdict_of(h)
+
+
+def title_of(h: dict) -> str:
+    """What the hypothesis file is named for: its slug, in words."""
+    return re.sub(r"^[A-Z]\d+-|\.md$", "", h.get("_path") or "").replace("-", " ")
+
+
 def reads_due(hyps: list, rows: list, as_of) -> list:
     """The reads a live rank hypothesis needs to be judged on: one entry per storefront and day, for each of the
     last three days of its window that is on or before `as_of` and on which no sweep read a key of its basket.
@@ -29,7 +45,7 @@ def reads_due(hyps: list, rows: list, as_of) -> list:
     out = []
     for h in hyps:
         live = parse_date(h.get("went_live"))
-        if (not live or (h.get("verdict") or "").strip() or (h.get("primary_signal") or "").strip() == "funnel"
+        if (not live or verdict_of(h) or (h.get("primary_signal") or "").strip() == "funnel"
                 or (h.get("id") or "").startswith("C")):
             continue
         queries, end = basket_queries(h), live + dt.timedelta(days=window_days(h))
@@ -54,7 +70,7 @@ def hypothesis_states(hyps: list, pairs: dict, empty, as_of) -> list:
     index = loose_index(tracked)
     out = []
     for h in hyps:
-        live, verdict = parse_date(h.get("went_live")), (h.get("verdict") or "").strip()
+        live, verdict = parse_date(h.get("went_live")), verdict_of(h)
         markets = hyp_markets(h)
         window = window_days(h)
         started = live is not None and live <= as_of      # a change that goes live after the day replayed was not live on it
@@ -68,7 +84,9 @@ def hypothesis_states(hyps: list, pairs: dict, empty, as_of) -> list:
         signal = "funnel" if (h.get("primary_signal") or "").strip() == "funnel" else "rank"
         queries = basket_queries(h)
         basket, reason = None, None
-        if signal == "funnel":
+        if (h.get("id") or "").startswith("C"):
+            reason = "channel"             # a channel experiment has no storefront and no query to rank
+        elif signal == "funnel":
             reason = "funnel"              # a funnel hypothesis is not measured by rank; no basket is correct
         elif not markets:
             reason = "no-markets"
@@ -91,7 +109,8 @@ def hypothesis_states(hyps: list, pairs: dict, empty, as_of) -> list:
                         else:
                             up, down, flat = up + (delta > 0), down + (delta < 0), flat + (delta == 0)
             basket = {"up": up, "down": down, "flat": flat, "unpaired": unpaired, "unmeasurable": unmeasurable}
-        out.append({"id": h.get("id", "?"), "markets": markets, "signal": signal, "live": live, "window": window,
+        out.append({"id": h.get("id", "?"), "title": title_of(h), "status": (h.get("status") or "").strip(),
+                    "markets": markets, "signal": signal, "live": live, "window": window,
                     "verdict": verdict, "state": state, "age_days": age, "basket": basket, "basket_reason": reason})
     return out
 
@@ -102,7 +121,9 @@ def priority(pairs: dict, markets: dict, hyps: list, brand: list, demand) -> lis
     A key in a verified top-3 (top-5 in a large storefront) is defended, not attacked, so it is absent; so is a
     brand key, a key in a storefront with no price record, and a key whose last look was a failed request.
     """
-    open_markets = {m for h in hyps if not (h.get("verdict") or "").strip() for m in hyp_markets(h)}
+    # shortcut: no day is passed in, so a replay with --as-of before a went_live still calls that storefront open;
+    # take the states of that day here when a replayed priority order must be exact
+    open_markets = {m for h in hyps if in_flight(h) for m in hyp_markets(h)}
     shown = bool(demand and demand[1])     # a store that never ran the radar has no demand to show
     rows = []
     for (market, keyword), obs in pairs.items():

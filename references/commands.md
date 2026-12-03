@@ -320,7 +320,7 @@ ios-aso-copilot collect [--ranks] [--jobs N] [--skip-pull] [--skip-ga] [--skip-r
 ios-aso-copilot export [--as-of YYYY-MM-DD] [--check]        # Store → data/ and STATE.md (offline)
 ios-aso-copilot build [--out DIR]                            # data/ → index.html (offline)
 ios-aso-copilot check                                        # Look through data/ for what must not be published
-ios-aso-copilot due [--as-of YYYY-MM-DD]                     # The rank reads live hypotheses still need
+ios-aso-copilot due [--as-of YYYY-MM-DD]                     # What is due, by name, then the rank reads live hypotheses still need
 ios-aso-copilot propose [--limit N] [--basket K]             # Generate the next rank hypotheses: free storefronts by money at stake
 ios-aso-copilot publish [--dry-run] [--branch gh-pages]      # ACTION: push the built page to the branch GitHub Pages serves
 ios-aso-copilot rc [--start YYYY-MM-DD] [--export] [--json]  # Live RevenueCat 3-tier revenue + Apple Ads Cashflow/ROAS (alias: cashflow)
@@ -329,7 +329,7 @@ ios-aso-copilot reviews ratings                              # Customer reviews 
 ios-aso-copilot ga --days 14                                 # In-app GA4 telemetry
 ios-aso-copilot telemetry [--days 30]                        # BigQuery in-app telemetry (funnel, retention, engine, paywall)
 ios-aso-copilot radar report                                 # Apple search popularity & impression share
-ios-aso-copilot ledger report                                # Hypotheses & keyword ledger
+ios-aso-copilot ledger report [--all]                        # Hypotheses & keyword ledger; --all lists the judged ones too
 ```
 
 #### 6. Google Search Intelligence (SEO → ASO Bridge)
@@ -392,7 +392,7 @@ virtual environment. Do not install packages or credentials as part of a status 
 - `ledger.py`: the run-opening report above; `ingest` appends a snapshot to `metrics/ranks.csv` and
   refuses any position deeper than the result list that query returned — a value carried over from an
   older snapshot is not an observation.
-- `ledger.py draft`: the scaffolding above; refuses an unmeasurable basket, warns on collisions.
+- `ledger.py draft`: the scaffolding above, written to `hypotheses/<id>-<market>-<first query>.md`; refuses an unmeasurable basket, warns on collisions.
 - `ledger.py refresh`: re-queries the tracked basket per storefront and ingests each as it finishes (exit 3
   if incomplete); `--failed-only` retries keys whose latest request status is `error`. Every command reports the store rows it could
   not use, not just `report`.

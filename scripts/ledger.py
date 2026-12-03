@@ -46,6 +46,7 @@ def main():
     p.add_argument("--depth", type=int)
     p.add_argument("--group", default="target")
     p.add_argument("--limit", type=int, default=25)
+    p.add_argument("--all", action="store_true", help="report: list the judged hypotheses too, not only their count by verdict")
     p.add_argument("--market")
     p.add_argument("--queries", default="")
     p.add_argument("--window", type=int, default=21)
@@ -94,7 +95,7 @@ def main():
         done = draft(args.store, args.market, args.queries.split(";"), args.window, args.out, as_of)
         print_problems(sys.stderr)
         return done
-    report(args.store, args.limit, as_of)
+    report(args.store, args.limit, as_of, args.all)
 
 
 if __name__ == "__main__":

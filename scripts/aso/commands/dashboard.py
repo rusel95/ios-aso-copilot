@@ -5,7 +5,7 @@ from pathlib import Path
 from aso.commands.base import DEFAULT_STORE
 from aso.dashboard import clean, export, site
 from aso.commands.base import SCRIPTS_DIR
-from aso.ledger_state import hypothesis_states, priority, proposals, reads_due
+from aso.ledger_state import hypothesis_states, priority, proposals, reads_due, title_of
 from aso.ranks import series, zero_result_keys
 from aso.store import demand_lookup, read_brand_tokens, read_hypotheses, read_markets, read_ranks
 
@@ -30,14 +30,19 @@ def cmd_build(args):
 
 
 def cmd_due(args):
-    """The rank reads the live hypotheses need at the end of their windows: one line a storefront and day."""
+    """The hypotheses whose window closed with no verdict, by name, then the rank reads the live ones need at the end
+    of their windows: one line a storefront and day. A window can be due with every read already taken."""
     as_of = dt.date.fromisoformat(args.as_of) if args.as_of else dt.date.today()
     store = Path(getattr(args, "store", DEFAULT_STORE)).resolve()
-    due = sorted(reads_due(read_hypotheses(store), read_ranks(store, as_of), as_of), key=lambda d: (d["day"], d["id"], d["market"]))
+    rows, hyps = read_ranks(store, as_of), read_hypotheses(store, kinds=("H", "C"))
+    waiting = [h for h in hypothesis_states(hyps, series(rows), zero_result_keys(rows), as_of) if h["state"] == "due"]
+    if waiting:
+        print(f"{len(waiting)} to judge: " + ", ".join(f"{h['id']} {h['title']}" for h in waiting))
+    due = sorted(reads_due(hyps, rows, as_of), key=lambda d: (d["day"], d["id"], d["market"]))
     for d in due:
         print(f"{d['day']}  {d['id']}  {d['market']}  {'; '.join(d['queries'])}" + ("  (missed)" if d["day"] < as_of.isoformat() else ""))
     if not due:
-        print("Nothing due.")
+        print("No rank read is needed." if waiting else "Nothing due.")
     return 0
 
 
@@ -68,6 +73,8 @@ def cmd_propose(args):
     for n, p in enumerate(found, 1):
         print(f"\n{n}. {p['market']}  net proceeds ${p['proceeds']:.2f} a paying subscriber · no window in flight there"
               + (f" · already drafted, never shipped: {', '.join(p['drafted'])} (ship or revise it before writing another)" if p["drafted"] else ""))
+        for h in (h for h in hyps if h["id"] in p["drafted"]):      # what the draft is, so it is read before another is written
+            print(f"   {h['id']} ({(h.get('status') or 'no status').strip()}) {title_of(h)}" + (f": {h['change'][:160]}{'…' * (len(h['change']) > 160)}" if h.get("change") else ""))
         for k in p["keys"]:
             where = f"#{k['position']}" if k["position"] else "beyond depth"
             print(f"   {k['keyword']}  {where} ({k['band']})  score {k['score']}" + (f"  Apple demand: {k['demand']}" if k["demand"] else ""))

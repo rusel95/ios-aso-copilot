@@ -1,4 +1,5 @@
-// Ledger: what to judge, what to decide, what comes next; every hypothesis as a square and as a row to open; the timeline;
+// Ledger: what to judge, what to decide, what comes next; what is in flight and what is planned; every hypothesis as a
+// square and as a row to open; the timeline;
 // and for each hypothesis whose window has closed, what was read against what it predicted. The page writes no verdict:
 // the reasoning it shows is the text the hypothesis file holds.
 ASO.MARKS = [["worked", "worked"], ["no-effect", "no-effect"], ["adverse", "adverse"], ["withheld", "withheld"],
@@ -171,10 +172,23 @@ ASO.hypList = function (payload, mark) {
 
 // What a hypothesis declared, as the cards show it.
 ASO.hypTerms = function (h) {
-  return '<dl class="terms">' + [["Queries", h.queries.join(" · ")], ["Prediction", h.prediction], ["Kill criterion", h.kill_criterion],
+  return '<dl class="terms">' + [["Change", h.change], ["Mechanism", h.mechanism], ["Queries", h.queries.join(" · ")],
+    ["Prediction", h.prediction], ["Kill criterion", h.kill_criterion],
     ["Confounds", h.confounds.join(" · ")]].filter(function (pair) { return pair[1]; }).map(function (pair) {
     return "<dt>" + pair[0] + "</dt><dd>" + ASO.esc(pair[1]) + "</dd>";
   }).join("") + "</dl>";
+};
+
+ASO.SHIPS = ["staged", "queued", "draft", "idea"];      // among those not shipped: the nearest to the store first
+
+// Hypotheses as rows that open their card, each with what it changes and a word on where it stands: [[hypothesis, word], ...].
+ASO.hypRows = function (rows, none) {
+  if (!rows.length) { return '<p class="meta">' + ASO.esc(none) + "</p>"; }
+  return '<ul class="hyp-list">' + rows.map(function (row) {
+    var h = row[0], change = h.change && h.change.length > 140 ? h.change.slice(0, 139) + "…" : h.change;
+    return '<li><button class="hyp short" data-hyp="' + ASO.esc(h.id) + '"><span class="id">' + ASO.esc(h.id) + "</span><span>" + ASO.esc(h.title) +
+      (change ? ' <span class="meta">' + ASO.esc(change) + "</span>" : "") + '</span><span class="meta">' + ASO.esc(row[1]) + "</span></button></li>";
+  }).join("") + "</ul>";
 };
 
 ASO.notRanked = function (h) {
@@ -235,6 +249,21 @@ ASO.pages["#/ledger"] = function (payload, today, hash) {
     (payload.events.queue.length === 1 ? "" : "s") + "</p>" + ASO.queueList(payload, today) +
     '</section><section class="block">\n<h2>Next by money at stake</h2>' + ASO.nextList(payload, 5) +
     '<p class="meta">Score = net proceeds per subscriber × unclaimed gain × reach. An order, not a forecast.</p></section></div>';
+
+  // what runs now and what is written to run next: the two a reader asks about after what is due
+  var all = payload.hypotheses.hypotheses, shown = 10;
+  var flying = all.filter(function (h) { return h.state === "open"; })
+    .sort(function (a, b) { return a.window_end < b.window_end ? -1 : a.window_end > b.window_end ? 1 : (a.id < b.id ? -1 : 1); });
+  function ships(h) { var at = ASO.SHIPS.indexOf(h.status); return at < 0 ? ASO.SHIPS.length : at; }
+  var planned = all.filter(function (h) { return h.state === "not-shipped"; })
+    .sort(function (a, b) { return ships(a) - ships(b) || (a.id < b.id ? -1 : 1); });
+  out += '<div class="blocks wide"><section class="block">\n<h2>In flight</h2><p class="meta">' + flying.length + " window" +
+    (flying.length === 1 ? "" : "s") + " open: wait for the end, then judge</p>" + ASO.hypRows(flying.map(function (h) {
+      return [h, "ends " + h.window_end];     // the day from the data: a count from the reader's clock would disagree with the state
+    }), "Nothing is in flight.") + '</section><section class="block">\n<h2>Planned</h2><p class="meta">' + planned.length +
+    " written and not shipped</p>" + ASO.hypRows(planned.slice(0, shown).map(function (h) { return [h, h.status || "no status"]; }),
+      "Nothing is planned.") + (planned.length > shown ? '<p><a href="#/ledger?mark=not-shipped">All ' + planned.length +
+      " not shipped</a></p>" : "") + "</section></div>";
 
   out += '<div class="blocks"><section class="block">\n<h2>' + payload.hypotheses.hypotheses.length + " hypotheses</h2>" + ASO.squares(payload) +
     '</section><section class="block">\n<h2>What worked</h2>' + ASO.verdictList(payload, "worked") +

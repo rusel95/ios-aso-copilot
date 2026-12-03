@@ -7,6 +7,37 @@ followed here. Changes are pushed to [github.com/rusel95/ios-aso-copilot](https:
 
 ---
 
+## 3.2.0 — what was tried, what runs, what is next
+
+An audit on two real stores: the data was there, and a reader still could not tell what had been tried, what was
+running and what was planned. A hypothesis lost its description at every step: the export, the page, the report.
+
+- **A hypothesis says what it changes.** `hypotheses.json` gains `change` and `mechanism`, as the file's frontmatter
+  holds them; the card shows them above the prediction. Two new keys of every hypothesis, so `export` again before
+  `build`.
+- **In flight and Planned on the Ledger.** Two lists beside Judge: the open windows with the days left, and the
+  hypotheses written and not shipped, nearest to the store first (`staged`, `queued`, `draft`), each with what it
+  changes. A row opens its card.
+- **Section A lists what still asks for something.** Due, open and not shipped, each with its title; the judged ones
+  are one line of counts by verdict, and `ledger report --all` lists them. `status` and `brief` print the same
+  section, so they are shorter by the same rows.
+- **The report counts what the page counts.** It reads channel experiments (`C###`) too, as the export does; one is
+  marked `channel — not rank-measured`, not as a rank record with no markets.
+- **Only a live, unjudged hypothesis holds a storefront.** A draft that never shipped no longer turns every key of its
+  storefront into `open hypothesis, not yet dominant` in section C and in `keys.json`, and is no longer named as "in
+  flight" in a new draft. `status: abandoned` closes a hypothesis with no verdict: it is counted as judged,
+  `abandoned`, not as waiting to ship.
+- **`ledger draft` writes the file.** Into `hypotheses/<id>-<market>-<first query>.md` (`--out` for another place):
+  two drafts printed and not saved were handed the same id. A query is found whatever case the store holds its key
+  in; the line `propose` prints was refused for a key stored with capitals.
+- **`propose` describes the draft a storefront already has**: its id, status and what it changes.
+- **`due` names what is due first**, then the rank reads still needed: a window can be due with every read taken.
+- **Less to scroll.** `export` names the files it wrote and counts the rest. On the page the charts the app is not in
+  and the table of every tracked key are folded, and the sources strip moved below the figures.
+- **The answer's order** (`references/judge.md`): what was tried and what came of it, what is running, what is next;
+  the funnel and the money after, as context.
+- Removed `scripts/measure_velocity.py`: nothing called it.
+
 ## 3.1.0 — the reasoning on the page
 
 The Ledger tab said which hypotheses worked, and not why. The judgement lived only in the store's markdown files.

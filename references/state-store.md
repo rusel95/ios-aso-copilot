@@ -70,7 +70,7 @@ guidance.
 | `id` | `H001`… | monotonic, never reused |
 | `markets` | comma-separated storefront codes | exact storefront exposure; required for rank hypotheses |
 | `queries` | semicolon-separated exact queries | prospective fixed basket; required when `primary_signal` is `rank` |
-| `status` | `idea` / `draft` / `queued` / `staged` / `live` / `judged` / `abandoned` | |
+| `status` | `idea` / `draft` / `queued` / `staged` / `live` / `judged` / `abandoned` | `abandoned` closes it with no verdict: the ledger counts it as judged, `abandoned`, and its storefront is free |
 | `phase_at_start` | a Phase value | which rigor applied — fixes how an old verdict should be read |
 | `change` | text | **what** is changing — one variable only when `phase_at_start` is `P3-measure` |
 | `mechanism` | text | **why** it should work — the causal story |
