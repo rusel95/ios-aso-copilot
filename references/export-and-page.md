@@ -34,7 +34,7 @@ final newline), so a change in a figure is a one-line diff.
 |---|---|---|
 | `week/<monday>.json` | closed Monday week | the flow families: `store_funnel`, `lifecycle`, `money`, `ads`, `in_app` |
 | `snapshot/<date>.json` | day something was read | the stock families: `ranks`, `coverage`, `demand`, `impression_share`, `subscriptions`, `ratings`, `charts` |
-| `hypotheses.json` | store | each hypothesis: state on the export's day, window, basket, reads in the window, and its verdict reasoning |
+| `hypotheses.json` | store | each hypothesis: what it changes and why (`change`, `mechanism`), state on the export's day, window, basket, reads in the window, and its verdict reasoning |
 | `keys.json` | store | each tracked key: its position on every sweep date, its movement, its priority row |
 | `events.json` | store | the queue entries and the releases |
 | `notes.json` | store | the newest `decisions.md` entries and the latest cycle report, as written |
@@ -84,9 +84,9 @@ from one of them.
 ## The page
 
 One self-contained `index.html`: the data, the catalog, the style and the script are inside it, and it asks
-nothing of the network. Tabs: Overview (headline tiles, what is due, sources and their age), Ledger
-(hypotheses by state; every hypothesis as a row, filtered by verdict or state through `#/ledger?mark=worked`, and a
-square or a row opens its card: prediction, kill criterion, confounds, the reads against the window and the reasoning
+nothing of the network. Tabs: Overview (headline tiles, what is due, the charts the app is in, sources and their age), Ledger
+(what to judge, what is in flight, what is planned; every hypothesis as a row, filtered by verdict or state through `#/ledger?mark=worked`, and a
+square or a row opens its card: the change and its mechanism, prediction, kill criterion, confounds, the reads against the window and the reasoning
 behind the verdict), Notes (the newest decisions and the latest cycle report), Keywords (rank bands sweep by sweep, every key's
 positions over time, movers, the priority order), Store funnel (the funnel and the install lifecycle by
 week and storefront), Money, Apple Ads (with each term's search popularity drawn across the weeks held), In-app, and How data gets here (every figure's definition and

@@ -137,11 +137,10 @@ def self_check():
         (store / "metrics" / "popularity.csv").unlink()
         (store / "config.md").write_text("**Brand tokens**: pixel\n", encoding="utf-8")
         import io, contextlib
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
+        with contextlib.redirect_stdout(io.StringIO()):
             hid = draft(store, "de", ["fotos komprimieren"], 21, None)
-        body = buf.getvalue()
         assert hid == "H003", hid
+        body = (store / "hypotheses" / "H003-de-fotos-komprimieren.md").read_text(encoding="utf-8")   # written, so the id is taken
         assert "queries: fotos komprimieren" in body and "kill_criterion_written:" in body
         assert "not better than 8" in body, "kill criterion must carry the real baseline"
         assert "In flight in this storefront" in body, "must warn about a concurrent experiment"

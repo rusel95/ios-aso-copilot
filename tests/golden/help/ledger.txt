@@ -1,5 +1,5 @@
 usage: ledger.py [-h] [--store STORE] [--as-of AS_OF] [--date DATE] [--delay DELAY]
-                 [--source SOURCE] [--depth DEPTH] [--group GROUP] [--limit LIMIT]
+                 [--source SOURCE] [--depth DEPTH] [--group GROUP] [--limit LIMIT] [--all]
                  [--market MARKET] [--queries QUERIES] [--window WINDOW] [--out OUT]
                  [--bundle BUNDLE] [--markets MARKETS] [--failed-only] [--out-dir OUT_DIR]
                  [--self-check]
@@ -37,6 +37,7 @@ options:
   --depth DEPTH
   --group GROUP
   --limit LIMIT
+  --all                 report: list the judged hypotheses too, not only their count by verdict
   --market MARKET
   --queries QUERIES
   --window WINDOW

@@ -24,6 +24,7 @@ class ExportCommand(unittest.TestCase):
 
             code, out, _ = run("export_dashboard.py", "--store", str(store), "--as-of", AS_OF)
             self.assertEqual(out.splitlines()[-1], f"PASS export (0 written, {N} unchanged, 0 removed)")
+            self.assertEqual([line for line in out.splitlines() if line.startswith(("SAME ", "WROTE "))], ["SAME STATE.md"])   # counted, not named
 
             code, out, _ = run("export_dashboard.py", "--store", str(store), "--as-of", AS_OF, "--check")
             self.assertEqual((code, out.splitlines()[-1]), (0, f"PASS check ({N} files)"))
