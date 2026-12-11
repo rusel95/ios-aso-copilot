@@ -133,7 +133,9 @@ class Template(unittest.TestCase):
 
 
 class ReferencePaths(unittest.TestCase):
-    """What a fresh agent reads literally: a repository path in backticks must exist."""
+    """What a fresh agent reads literally: a repository path in backticks in `references/*.md` must exist.
+    README.md, FINDINGS.md and SKILL.md are not scanned. A token that starts with `./` names a path in the app's
+    own repository, not in this one, and is left alone."""
 
     PATH = re.compile(r"((?:references|scripts|specs|assets|tests|bin|docs)/[A-Za-z0-9_./-]*[A-Za-z0-9_])")
 

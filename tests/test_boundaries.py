@@ -186,7 +186,7 @@ class ReviewReplyNeedsApproval(unittest.TestCase):
         self.assertIn("Approved", said)
         self.assertEqual(self.calls_made(), [])
 
-    def test_only_one_of_two_concurrent_runs_may_claim_an_entry(self):
+    def test_only_one_of_eight_concurrent_runs_may_claim_an_entry(self):
         import threading
         from aso import queue_gate
         won, barrier = [], threading.Barrier(8)
@@ -209,25 +209,57 @@ class ReviewReplyNeedsApproval(unittest.TestCase):
         self.assertIn("claimed", said)
         self.assertEqual(self.calls_made(), [])
 
-    def test_a_failed_reply_frees_the_entry_for_a_retry(self):
-        import shlex
-        self.queue(shlex.join(self.REPLY))
-        with mock.patch("aso.commands.ads_actions.subprocess.run", return_value=mock.Mock(returncode=1)):
-            self.assertEqual(self.respond("Q003")[0], 1)
-        self.assertFalse((self.store / ".claims" / "Q003").exists())
-        self.assertNotIn("Q003 approved", (self.store / "decisions.md").read_text(encoding="utf-8"))
-        self.assertEqual(self.respond("Q003")[0], 0)
-
     def test_an_executed_entry_is_no_longer_pending_in_the_export(self):
         import datetime as dt
         import shlex
         from aso.dashboard.export import queue
         self.queue(shlex.join(self.REPLY))
-        day = dt.date(2026, 11, 20)
-        pending = lambda: [q["id"] for q in queue(self.store, day)]  # noqa: E731
-        self.assertIn("Q003", pending())
+        today = dt.date.today()
+        pending = lambda day: [q["id"] for q in queue(self.store, day)]  # noqa: E731
+        self.assertIn("Q003", pending(today))
         self.assertEqual(self.respond("Q003")[0], 0)
-        self.assertNotIn("Q003", pending())
+        self.assertNotIn("Q003", pending(today))
+        self.assertIn("Q003", pending(today - dt.timedelta(days=1)))      # a replay of an earlier day still shows it
+
+    def test_only_a_heading_of_decisions_counts_as_an_execution(self):
+        import shlex
+        from aso import queue_gate
+        self.queue(shlex.join(self.REPLY))
+        with (self.store / "decisions.md").open("a", encoding="utf-8") as fh:
+            fh.write("\nNote: Q003 approved, executed was only planned, and is not done.\n")
+        self.assertFalse(queue_gate.executed(self.store, "Q003"))
+        self.assertEqual(self.respond("Q003")[0], 0)
+
+    def test_an_approval_that_is_not_a_dated_yes_is_refused(self):
+        import shlex
+        for mark in ("no", "pending", "TODO"):
+            self.queue(shlex.join(self.REPLY), approved=False)
+            with (self.store / "queue.md").open("a", encoding="utf-8") as fh:
+                fh.write(f"**Approved**: {mark}\n")
+            self.assertEqual(self.respond("Q003")[0], 1, mark)
+            (self.store / "queue.md").write_text("# Queue\n", encoding="utf-8")
+        self.assertEqual(self.calls_made(), [])
+
+    def test_a_second_block_or_a_later_section_cannot_lend_its_lines_to_an_entry(self):
+        import shlex
+        self.queue(shlex.join(self.REPLY), approved=False)
+        with (self.store / "queue.md").open("a", encoding="utf-8") as fh:
+            fh.write("\n## Notes\n**Approved**: 2026-11-16, said in a note\n")         # a later section
+        self.assertEqual(self.respond("Q003")[0], 1)
+        self.queue(shlex.join(self.REPLY), approved=True)                                  # Q003 written twice
+        code, said = self.respond("Q003")
+        self.assertEqual(code, 1)
+        self.assertIn("more than once", said)
+        self.assertEqual(self.calls_made(), [])
+
+    def test_an_asc_failure_keeps_the_claim_because_the_reply_may_have_gone_out(self):
+        import shlex
+        self.queue(shlex.join(self.REPLY))
+        with mock.patch("aso.commands.ads_actions.subprocess.run", return_value=mock.Mock(returncode=1)):
+            self.assertEqual(self.respond("Q003")[0], 1)
+        self.assertTrue((self.store / ".claims" / "Q003").exists())
+        self.assertEqual(self.respond("Q003")[0], 1)                      # refused until a person looks
+        self.assertEqual(self.calls_made(), [])
 
 
 class Sizes(unittest.TestCase):

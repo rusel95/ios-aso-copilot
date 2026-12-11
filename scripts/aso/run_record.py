@@ -89,7 +89,7 @@ class Run:
         manifest = {"command": self.command, "started": f"{self.started:%Y-%m-%dT%H:%M:%SZ}",
                     "finished": f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
                     "ended": "crashed" if crashed else "finished",
-                    "stages": [{"stage": title, **info} for title, info in sorted(self.stages.items(), key=lambda kv: self.order.index(kv[0]))],
+                    "stages": [{"stage": title, **self.stages.get(title, {"status": "not run"})} for title in self.order],
                     "files_touched": touched, "rows_added": {name: n for name, n in rows.items() if n}}
         folder = self.store / "runs"
         folder.mkdir(exist_ok=True)

@@ -250,13 +250,13 @@ def collect_extras(store: Path, app: dict) -> bool:
 def cmd_cycle(args):
     """Run the cycle, then print the funnel digest, cashflow digest, and a stage → status → reason table LAST."""
     store = Path(args.store).resolve()
-    resolve_app_identity(store)                            # a store that is not one stops here, before a lock is taken
+    app = resolve_app_identity(store)                      # a store that is not one stops here, before a lock is taken
     tee = _Tee(sys.stdout)
     try:
         with Run(store, "collect") as record:
             sys.stdout = tee
             try:
-                code = _cycle_run(args, record)
+                code = _cycle_run(args, record, app)
             finally:
                 sys.stdout = tee.real
     except StoreLocked as busy:
@@ -576,10 +576,10 @@ def stage_plan(args, store: Path, app: dict) -> tuple:
     return together, [("Generating Hypothesis & Keyword Ledger Report", lambda: stage_ledger(store))]
 
 
-def _cycle_run(args, record=None):
+def _cycle_run(args, record=None, app=None):
     """Run the consolidated live-read and local snapshot pass."""
     store = Path(args.store).resolve()
-    app = resolve_app_identity(store)
+    app = app or resolve_app_identity(store)
 
     print("=================================================================")
     print(f"🚀 {app['brand']} Marketing CLI Cycle · {store}")

@@ -114,19 +114,22 @@ def cmd_reviews_respond(args):
     if not queue_gate.claim(store, queue_id):
         print(f"REFUSED reviews respond: {queue_id} is being run by another process")
         return 1
+    if queue_gate.executed(store, queue_id):             # a run that finished between our check and our claim
+        queue_gate.release(store, queue_id)
+        print(f"REFUSED reviews respond: {queue_id} was executed already (see decisions.md)")
+        return 1
     try:
         result = subprocess.run(command)
-    except OSError:                                    # asc could not start: nothing was posted
+    except OSError:                                      # asc could not start: nothing was posted
         queue_gate.release(store, queue_id)
         raise
-    if result.returncode != 0:                         # asc refused the reply: free the entry for a retry
-        queue_gate.release(store, queue_id)
+    if result.returncode != 0:                           # unknown whether the reply went out: the claim stays
+        print(f"asc exited {result.returncode}; {queue_id} stays claimed. Check the review in App Store Connect, "
+              f"then delete {store / '.claims' / queue_id} to retry, or record the reply in decisions.md.")
         return result.returncode
     queue_gate.record_execution(store, queue_id, f"replied to review {args.review_id}")
     queue_gate.release(store, queue_id)
     return 0
-
-
 def pages_url(remote: str, path: str = ""):
     """Where GitHub Pages serves a repository's page (and a folder of it), or None when the remote is not on github.com."""
     found = re.match(r"(?:https://(?:[^@/]+@)?github\.com/|git@github\.com:)([^/]+)/([^/]+?)(?:\.git)?/?$", remote or "")

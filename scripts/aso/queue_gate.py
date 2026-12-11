@@ -9,21 +9,28 @@ import shlex
 from pathlib import Path
 
 
-def _entry_lines(store: Path, queue_id: str) -> list:
-    """The lines of queue entry `queue_id`, heading excluded; empty when there is no such entry."""
+QUEUE_HEADING = re.compile(r"^###\s+(Q\d+)\s+·\s+\S+\s+(\d{4}-\d{2}-\d{2})\s+·\s+(.+?)\s*$")
+EXECUTED_HEADING = re.compile(r"^##\s+(\d{4}-\d{2}-\d{2})\s+—\s+(Q\d+) approved, executed\s*$")
+def _blocks(store: Path, queue_id: str) -> list:
+    """One list of lines (heading excluded) per heading of `queue_id` in queue.md. A block ends at the next heading
+    of any level, and only a heading in the form the export reads counts as an entry."""
     queue = store / "queue.md"
     if not re.fullmatch(r"Q\d+", queue_id or "") or not queue.is_file():
         return []
-    entry, lines = None, []
+    blocks, current = [], None
     for line in queue.read_text(encoding="utf-8").splitlines():
-        heading = re.match(r"###\s+(Q\d+)\b", line)
-        if heading:
-            entry = heading.group(1)
-        elif entry == queue_id:
-            lines.append(line)
-    return lines
-
-
+        if re.match(r"#{1,3}\s", line):
+            heading = QUEUE_HEADING.match(line)
+            current = [] if heading and heading.group(1) == queue_id else None
+            if current is not None:
+                blocks.append(current)
+        elif current is not None:
+            current.append(line)
+    return blocks
+def _entry_lines(store: Path, queue_id: str) -> list:
+    """The lines of queue entry `queue_id`; empty when there is no such entry or it is written twice."""
+    blocks = _blocks(store, queue_id)
+    return blocks[0] if len(blocks) == 1 else []
 def queued_command(store: Path, queue_id: str):
     """The argv written on the **Command** line of queue entry `queue_id`, or None when there is no such entry."""
     for line in _entry_lines(store, queue_id):
@@ -36,19 +43,28 @@ def queued_command(store: Path, queue_id: str):
 
 
 def approved(store: Path, queue_id: str) -> bool:
-    """Whether entry `queue_id` has an `**Approved**:` line with something on it."""
-    return any(line.startswith("**Approved**:") and line.split(":", 1)[1].strip() for line in _entry_lines(store, queue_id))
-
-
-def executed(store: Path, queue_id: str) -> bool:
+    """Whether entry `queue_id` has an `**Approved**:` line that starts with the day of the yes (`2026-09-10, ...`);
+    `no`, `pending` and `TODO` do not open the gate."""
+    return any(re.match(r"\*\*Approved\*\*:\s*\d{4}-\d{2}-\d{2}\b", line) for line in _entry_lines(store, queue_id))
+def executed(store: Path, queue_id: str, as_of: dt.date = None) -> bool:
+    """Whether decisions.md holds the heading `## <day> — Qnnn approved, executed` (on or before `as_of`, when given).
+    Only a heading counts: a sentence that mentions the words, or a fenced example, does not."""
     log = store / "decisions.md"
-    return log.is_file() and f"{queue_id} approved, executed" in log.read_text(encoding="utf-8")
-
-
+    fenced = False
+    for line in log.read_text(encoding="utf-8").splitlines() if log.is_file() else []:
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+            continue
+        found = None if fenced else EXECUTED_HEADING.match(line)
+        if found and found.group(2) == queue_id and (as_of is None or found.group(1) <= as_of.isoformat()):
+            return True
+    return False
 def refusal(store: Path, queue_id, argv: list):
     """Why `argv` may not run now, or None when `queue_id` names an entry whose command is exactly `argv`."""
     if not queue_id:
         return "this action changes the outside world; pass --queue-id Qnnn naming an approved entry of queue.md"
+    if len(_blocks(store, queue_id)) > 1:
+        return f"{queue_id} is written more than once in {store / 'queue.md'}; keep one entry"
     wanted = queued_command(store, queue_id)
     if wanted is None:
         return f"{queue_id} is not an entry of {store / 'queue.md'} with a **Command** line"
@@ -60,7 +76,8 @@ def refusal(store: Path, queue_id, argv: list):
         return f"{queue_id} was executed already (see decisions.md); queue a new entry to run it again"
     if _claim(store, queue_id).exists():
         return (f"{queue_id} was claimed by an earlier run that did not finish ({_claim(store, queue_id)}); "
-                "the reply may have been posted. Check the review in App Store Connect, then record it or delete the claim")
+                "the reply may have been posted. Check the review in App Store Connect, then record it in decisions.md "
+                "or delete the claim")
     return None
 
 

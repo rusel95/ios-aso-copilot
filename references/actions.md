@@ -47,7 +47,8 @@ proceed, name the specific missing condition.
    relevance and native-language quality, validate limits, and produce a reviewable diff. Separate a
    multi-field localization release from a one-variable experiment. Draft a prospective criterion when
    requested; never backdate it or pretend a retrospective criterion was preregistered.
-- Complete already-authorized actions. A public review reply is one only through its queue entry: write the entry with the exact `asc reviews respond` command and, once the user has said yes to it, an `**Approved**:` line, then run `reviews respond --queue-id Qnnn`. Queue only actions requiring new authorization or unavailable
+- A public review reply always needs a new yes from the user: write a queue entry with the exact `asc reviews respond` command, add an `**Approved**:` line (starting with the day) only after that yes, then run `reviews respond --queue-id Qnnn`.
+- Complete already-authorized actions. Queue only actions requiring new authorization or unavailable
    prerequisites, with a concrete artifact and explanation. Do not let one blocker halt independent work.
 - Persist only supported, source-backed state using the store schemas in `references/state-store.md`.
    Preserve the original prediction and add dated amendments. After interruption, inspect which sources

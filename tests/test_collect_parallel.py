@@ -176,6 +176,17 @@ class RunRecord(unittest.TestCase):
             self.assertNotEqual(first.write(), second.write())
             self.assertEqual(len(list((store / "runs").glob("*.json"))), 2)
 
+    def test_a_planned_stage_that_never_ran_is_named_in_the_manifest(self):
+        import json
+        from aso.run_record import Run
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            record = Run(store, "collect")
+            first, _second = record.stages_of([("First", lambda: True), ("Second", lambda: True)])
+            first[1]()                                                       # the pass dies before Second starts
+            run = json.loads(record.write().read_text(encoding="utf-8"))
+            self.assertEqual([(s["stage"], s["status"]) for s in run["stages"]], [("First", "clean"), ("Second", "not run")])
+
     def test_a_missing_store_is_refused_before_any_lock_is_taken(self):
         with tempfile.TemporaryDirectory() as tmp:
             empty = Path(tmp) / "nothing-here"

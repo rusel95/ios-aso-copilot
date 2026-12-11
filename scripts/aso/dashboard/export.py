@@ -19,12 +19,11 @@ from aso.dashboard.state import ours, state_md
 from aso.dashboard.export_notes import notes as store_notes, verdict_reasoning
 from aso.dashboard.export_snapshots import (chart_snapshots, insight_snapshots, rank_snapshots, ratings_snapshots, subscription_snapshots)
 from aso.ledger_state import hypothesis_states, priority
-from aso.queue_gate import executed
+from aso.queue_gate import QUEUE_HEADING, executed
 from aso.ranks import brand_hit, loose_index, movers, resolve_key, series, zero_result_keys
 from aso.store import (PROBLEMS, demand_lookup, parse_date, problem, read_brand_tokens, read_csv, read_hypotheses, read_markets)
 
 POSITION_MARK = {"beyond-depth": "b", "error": "e", "no-results": "z"}
-QUEUE_HEADING = re.compile(r"^###\s+(Q\d+)\s+·\s+\S+\s+(\d{4}-\d{2}-\d{2})\s+·\s+(.+?)\s*$")
 
 
 def header(as_of: dt.date) -> dict:
@@ -150,7 +149,7 @@ def queue(store: Path, as_of: dt.date) -> list:
         heading = QUEUE_HEADING.match(line)
         if not heading or parse_date(heading.group(2)) is None:
             problem(f"queue.md:{n}", f"heading `{line.strip()}` is not `### Q<n> · <word> <date> · <title>`; left out")
-        elif heading.group(2) <= as_of.isoformat() and not executed(store, heading.group(1)):
+        elif heading.group(2) <= as_of.isoformat() and not executed(store, heading.group(1), as_of):
             out.append({"id": heading.group(1), "date": heading.group(2), "title": heading.group(3)})
     return out
 

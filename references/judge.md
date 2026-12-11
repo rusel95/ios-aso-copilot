@@ -153,7 +153,7 @@ clothes, and it is the one part that must be argued.
   1. **Demand evidence:** Every target query needs evidence that people type it: Apple Autocomplete (`MZSearchHints`)
      suggesting it, or an Apple Ads popularity score. Apple lists only the head of its index per storefront, so an unlisted term
      is **below the cut**, never zero (`references/apple-ads.md` §3c); it is unknown demand, not rejected demand. Do not
-     reject a query for a low or missing popularity score; reject it when no source shows demand and the store holds no rank history for it.
+     reject a query for a low or missing popularity score. With no other source of demand and no rank history, keep it out of the basket until one shows it.
   2. **Mix the basket:** reachable long-tail queries, symptom and persona niches, and a few broad category head terms to
      watch general visibility. Head terms are never the sole criterion for a hypothesis win. The sizes and the example
      terms of the mix belong to the app's own `HANDBOOK.md`, not to this reference.
