@@ -6,6 +6,7 @@ same functions the ledger report prints, so the page and the report cannot disag
 from __future__ import annotations
 
 import datetime as dt
+import json
 import re
 from pathlib import Path
 
@@ -15,6 +16,7 @@ from aso.dashboard.export_weeks import (NOTHING_THAT_WEEK, NOT_STORED_YET, ads_f
                                         lifecycle_weeks, money_weeks)
 from aso.dashboard.clean import identifiers, mask, whole
 from aso.dashboard.state import ours, state_md
+from aso.dashboard.export_notes import notes as store_notes, verdict_reasoning
 from aso.dashboard.export_snapshots import (chart_snapshots, insight_snapshots, rank_snapshots, ratings_snapshots, subscription_snapshots)
 from aso.ledger_state import hypothesis_states, priority
 from aso.ranks import brand_hit, loose_index, movers, resolve_key, series, zero_result_keys
@@ -74,11 +76,13 @@ def hypotheses(store: Path, as_of: dt.date) -> dict:
         end = s["live"] + dt.timedelta(days=s["window"]) if s["live"] else None
         queries = [q.strip() for q in (h.get("queries") or "").split(";") if q.strip()]
         basket = basket_of(queries, s["markets"], rows) if s["basket"] is not None else []
-        ranked = s["basket"] is not None and s["live"] is not None
+        ranked = s["basket"] is not None and s["age_days"] is not None       # live on the day exported, and measured by rank
         out.append({
             "id": s["id"],
             "kind": "C" if channel else "H",
-            "title": re.sub(r"^[A-Z]\d+-", "", Path(h["_path"]).stem).replace("-", " "),
+            "title": s["title"],
+            "change": (h.get("change") or "").strip() or None,           # what was changed, and why it should work:
+            "mechanism": (h.get("mechanism") or "").strip() or None,     # without them a verdict says nothing to a reader
             "markets": s["markets"],
             "queries": queries,
             "status": (h.get("status") or "").strip() or None,
@@ -96,6 +100,7 @@ def hypotheses(store: Path, as_of: dt.date) -> dict:
             "prediction": (h.get("prediction") or "").strip() or None,
             "kill_criterion": (h.get("kill_criterion") or "").strip() or None,
             "confounds": list_field(store / "hypotheses" / h["_path"], "confounds"),
+            "reasoning": verdict_reasoning(store / "hypotheses" / h["_path"]),
         })
     return {**header(as_of), "hypotheses": sorted(out, key=lambda h: h["id"])}
 
@@ -153,8 +158,8 @@ def events(store: Path, as_of: dt.date) -> dict:
     return {**header(as_of), "releases": releases(store, as_of), "queue": queue(store, as_of)}
 
 
-VERDICT_NOTE = ("hypothesis files carry no history: a verdict is read as it stands in the file today, "
-                "whatever --as-of says")
+VERDICT_NOTE = ("hypothesis files carry no history: a verdict and its reasoning are read as they stand in the file "
+                "today, whatever --as-of says")
 
 
 def period_file(as_of: dt.date, kind: str, start: dt.date, end: dt.date, families: dict) -> dict:
@@ -204,6 +209,7 @@ def build_all(store: Path, as_of: dt.date) -> tuple:
     files["hypotheses.json"] = hypotheses(store, as_of)
     files["keys.json"] = keys(store, as_of)
     files["events.json"] = events(store, as_of)
+    files["notes.json"] = {**header(as_of), **store_notes(store, as_of)}
     # A person types an account id into a confound or a queue title. It is not carried into data/: the page may be
     # published, and the clean check would refuse the file. The store's own file is left as it was written.
     wanted = [(label, whole(value)) for label, value in identifiers(store).items()]
@@ -261,8 +267,29 @@ def check(store: Path, files: dict) -> list:
     return sorted(set(differ) | (set(data_files(store)) - set(files)))
 
 
-def run(store: Path, as_of: dt.date, check_only: bool = False) -> int:
-    """The export command: build, refuse to write what breaks the contract, then write or compare."""
+def held_day(store: Path) -> tuple:
+    """(the day the data folder was exported for, whether it holds an export at all). The day is the latest `as_of` of the
+    entity files that can be read, so one damaged file does not hide a newer export; None when none can be read."""
+    days = []
+    for name in ENTITIES:
+        try:
+            days.append(dt.date.fromisoformat(json.loads((store / "data" / name).read_text(encoding="utf-8"))["as_of"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+    return (max(days) if days else None), bool(data_files(store))
+
+
+def run(store: Path, as_of: dt.date, check_only: bool = False, rewind: bool = False) -> int:
+    """The export command: build, refuse to write what breaks the contract, then write or compare. An export for a day
+    before the one the data folder holds would delete every file of the days after it: that takes `rewind`. So does a
+    folder that holds files but none says which day it is for. A first export, into an empty folder, needs nothing."""
+    held, present = held_day(store)
+    if not check_only and not rewind and present and (held is None or as_of < held):
+        print(f"FAIL export: data/ is as of {held}; --as-of {as_of} would remove the files of the days after it. "
+              f"Pass --rewind to replace data/ with that earlier day." if held else
+              f"FAIL export: data/ holds files but none says which day it is for, so --as-of {as_of} might replace a newer "
+              f"export. Pass --rewind to go on.")
+        return 1
     files, notes = build_all(store, as_of)
     catalog = load_catalog()
     broken = [(path, found) for path, obj in sorted(files.items()) for found in validate(path, canonical(obj), catalog)]
@@ -278,8 +305,8 @@ def run(store: Path, as_of: dt.date, check_only: bool = False) -> int:
         print(f"FAIL check: {', '.join(differ)}" if differ else f"PASS check ({len(files)} files)")
         return 1 if differ else 0
     done = write(store, files)
-    for path in sorted(files):
-        print(("WROTE " if path in done["written"] else "SAME ") + path)
+    for path in done["written"]:          # a file that did not change is counted in the last line, not named
+        print("WROTE " + path)
     for path in done["removed"]:
         print(f"REMOVED {path}")
     print(done["state"])

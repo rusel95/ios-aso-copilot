@@ -12,9 +12,9 @@ from aso.commands.base import SKILL_DIR, compact_asc_output, resolve_app_identit
 from aso.commands.charts import fetch_category_chart, genre_ids, read_charts
 from aso.commands.collect import fetch_lookup, funnel_script, prepare_funnel_pull
 from aso.commands.parallel import run_stages
+from aso.pull_revenuecat_series import ADS_COLS, ADS_KEEP
 from aso.run_record import Run, StoreLocked
-from aso.pull_revenuecat_series import ADS_COLS
-from aso.store import append_changed, read_ranks
+from aso.store import append_changed, read_csv, read_ranks
 from aso.store_state import first_release_day, store_charts, store_ratings, store_release
 from pull_bigquery_telemetry import parse_config, store_weeks
 
@@ -65,8 +65,8 @@ def cycle_stage_table(text):
 def funnel_digest(store, today=None):
     """The store funnel and install lifecycle the cycle already holds, as a table with its conversions.
 
-    Reads metrics/weekly.csv and metrics/lifecycle.csv (the newest `recorded` block of each) so the numbers a
-    reader needs are on screen without opening a file. A block older than 3 days is called STALE: this store's
+    Reads metrics/weekly.csv and metrics/lifecycle.csv (the newest week of each, as last recorded) so the numbers a
+    reader needs are on screen without opening a file. A read older than 3 days is called STALE: this store's
     weekly.csv once sat 11 days behind its source and nobody could tell from the output.
     """
     import csv
@@ -76,9 +76,13 @@ def funnel_digest(store, today=None):
         path = store / "metrics" / name
         if not path.is_file():
             return None, []
-        rows = list(csv.DictReader(path.open(encoding="utf-8")))
+        with path.open(encoding="utf-8") as fh:
+            rows = list(csv.DictReader(fh))
         if not rows:
             return None, []
+        # one week: a history pull records every week it holds on one day, and a table of all of them is not a digest
+        week = max(r.get("week_start", "") for r in rows)
+        rows = [r for r in rows if r.get("week_start", "") == week]
         rec = max(r.get("recorded", "") for r in rows)
         return rec, [r for r in rows if r.get("recorded") == rec]
 
@@ -95,12 +99,12 @@ def funnel_digest(store, today=None):
             return ""
         return f" — STALE: {days} days old" if days > 3 else ""
 
-    print("\nFUNNEL DIGEST (store → install; cumulative since the week_start of each block)")
+    print("\nFUNNEL DIGEST (store → install; the newest week each file holds)")
     rec, rows = newest("weekly.csv")
     if not rows:
         print("  store funnel: no metrics/weekly.csv rows — run `copilot.py funnel --pull`")
     else:
-        print(f"  App Store funnel, {rows[0].get('week_start')} → {rec}{age(rec)}  [store:metrics/weekly.csv]")
+        print(f"  App Store funnel, week of {rows[0].get('week_start')}, recorded {rec}{age(rec)}  [store:metrics/weekly.csv]")
         print(f"  {'segment':<8}{'impr':>8}{'page views':>11}{'1st dl':>8}{'PV/impr':>9}{'dl/impr':>9}{'dl/PV':>8}{'trials':>8}")
         for r in rows:
             print(f"  {r.get('segment', ''):<8}{r.get('impressions', ''):>8}{r.get('product_page_views', ''):>11}"
@@ -112,7 +116,7 @@ def funnel_digest(store, today=None):
     if not rows:
         print("  lifecycle: no metrics/lifecycle.csv rows")
     else:
-        print(f"  Opt-in install lifecycle, {rows[0].get('week_start')} → {rec}{age(rec)}  [store:metrics/lifecycle.csv]")
+        print(f"  Opt-in install lifecycle, week of {rows[0].get('week_start')}, recorded {rec}{age(rec)}  [store:metrics/lifecycle.csv]")
         print(f"  {'segment':<8}{'installs':>9}{'deleted':>9}{'deleted %':>10}{'≤1 day':>8}")
         for r in rows:
             print(f"  {r.get('segment', ''):<8}{r.get('first_installs_optin', ''):>9}{r.get('deletions_optin', ''):>9}"
@@ -151,10 +155,53 @@ def cashflow_digest(store: Path):
                 roas = f"{f['net_roas_pct']:.0f}%" if f.get("net_roas_pct") is not None else "—"
                 print(f"  Flight [{f['country']}] {f['name'][:28]} ({f['status']}): Spend ${f['ad_spend']:.2f} → "
                       f"Gross ${f['gross_revenue']:.2f} / Proceeds ${f['proceeds']:.2f} → Cashflow {cf_s} (ROAS {roas})")
-        except Exception:
-            pass
+        except Exception as exc:          # a digest that stops half way and says nothing reads as a complete one
+            print(f"  ⚠️ cashflow digest: metrics/revenuecat_latest.json could not be shown ({type(exc).__name__}: {exc})")
     elif rc_project_id:
         print(f"\nCASHFLOW DIGEST: no metrics/revenuecat_latest.json — run `copilot.py rc --export`")
+
+
+TELEMETRY_WEEKS_PER_PASS = 8
+
+
+def named_storefronts(config: dict) -> list:
+    return [c.strip().lower() for c in config.get("Charts storefronts", "").split(",") if c.strip()]
+
+
+def chart_storefronts(store: Path, config: dict) -> list:
+    """The storefronts to read the category charts in: the ones config.md names, else every storefront the store
+    tracks a key in, the one with most keys first (the feeds are public, so nothing is needed to ask)."""
+    if named_storefronts(config):
+        return named_storefronts(config)
+    keys = {}
+    for r in read_ranks(store):
+        if r.get("market"):
+            keys.setdefault(r["market"], set()).add(r["keyword"])
+    return sorted(keys, key=lambda market: (-len(keys[market]), market))
+
+
+def home_storefront(store: Path, config: dict):
+    """The one storefront `status` shows a chart for, because that is where the app is: the first config.md names; else
+    the one with the most first downloads in the funnel (its storefront rows, each week once, as last recorded); else
+    where the store tracks most keys. A basket is widest where it is searched, which is not where the app lives."""
+    if named_storefronts(config):
+        return named_storefronts(config)[0]
+    latest = {}
+    for r in read_csv(store / "metrics" / "weekly.csv"):
+        territory = (r.get("segment") or "").strip().lower()
+        if len(territory) == 2 and territory.isalpha():
+            at = (r.get("week_start"), territory)
+            if at not in latest or (r.get("recorded") or "") >= latest[at][0]:
+                latest[at] = (r.get("recorded") or "", r.get("downloads"))
+    brought = {}
+    for (_, territory), (_, downloads) in latest.items():
+        try:
+            brought[territory] = brought.get(territory, 0) + int(float(downloads or 0))
+        except ValueError:
+            continue
+    if any(brought.values()):
+        return max(sorted(brought), key=lambda territory: brought[territory])
+    return next(iter(chart_storefronts(store, config)), None)
 
 
 def collect_extras(store: Path, app: dict) -> bool:
@@ -163,20 +210,26 @@ def collect_extras(store: Path, app: dict) -> bool:
     says why and the next still runs. Returns False when a step failed."""
     config, clean, today = parse_config(store), True, dt.date.today()
 
-    project = config.get("Firebase Project ID") or config.get("BigQuery Project ID")
-    dataset = config.get("BigQuery Dataset") or (f"analytics_{config['GA4 Property ID']}" if config.get("GA4 Property ID") else None)
+    def named(*labels):
+        """The first of these config.md lines that holds a value; a `TODO` placeholder is not one."""
+        return next((v for v in ((config.get(label) or "").strip() for label in labels) if v and not v.upper().startswith("TODO")), None)
+
+    project = named("Firebase Project ID", "BigQuery Project ID")
+    prop = named("GA4 Property ID", "Firebase Property ID") or app.get("ga4_property_id")
+    dataset = named("BigQuery Dataset") or (f"analytics_{prop.split()[0]}" if prop else None)
     if not project or not dataset:
         print("  in-app weeks: not set up (config.md names no Firebase Project ID with a GA4 Property ID)")
     else:
         try:
-            print(f"  in-app weeks: {len(store_weeks(store, project, dataset, today))} stored")
+            # a first pass over a store with a long history is many BigQuery queries; each pass takes the newest few
+            stored = store_weeks(store, project, dataset, today, limit=TELEMETRY_WEEKS_PER_PASS)
+            print(f"  in-app weeks: {len(stored)} stored"
+                  + (" (older weeks, if any, are read on the next pass)" if len(stored) == TELEMETRY_WEEKS_PER_PASS else ""))
         except Exception as exc:          # one source down must not cost the pass its other steps
             print(f"  ⚠️ in-app weeks: failed ({str(exc).splitlines()[0] if str(exc) else type(exc).__name__})")
             clean = False
 
-    # the storefronts config.md names, else every storefront the store tracks a key in: the feeds are public
-    storefronts = ([c.strip().lower() for c in config.get("Charts storefronts", "").split(",") if c.strip()]
-                   or sorted({r["market"] for r in read_ranks(store) if r.get("market")}))
+    storefronts = chart_storefronts(store, config)
     if not storefronts:
         print("  chart positions: not set up (the store tracks no key yet, and config.md names no Charts storefronts)")
     else:
@@ -429,7 +482,9 @@ def stage_ga(store: Path, app: dict, skip: bool) -> bool:
         why = next((l.strip(" ⚠️") for l in reversed(lines) if "⚠️" in l), "see the GA4 output above")
         print(f"  ⚠️ GA4 pull partial (exit 2): {why[:160]}")
     else:
-        print(f"  ⚠️ GA4 pull failed: {err.strip() or f'exit {rc}'}")
+        # a traceback is fifty lines; its last line names the error, and that is the line a reader needs
+        why = next((l.strip() for l in reversed(err.splitlines()) if l.strip()), f"exit {rc}")
+        print(f"  ⚠️ GA4 pull failed: {why[:200]}")
     return False
 
 
@@ -463,7 +518,7 @@ def stage_revenue(store: Path, app: dict, skip: bool) -> bool:
         if err or rows is None:
             print(f"  ⚠️ Apple Ads results could not be read: {err or 'nothing came back'}")
             return False
-        gained = append_changed(store / "metrics" / "ads.csv", ADS_COLS, rows, ("week_start", "campaign_id"))
+        gained = append_changed(store / "metrics" / "ads.csv", ADS_COLS, rows, ("week_start", "campaign_id"), keep=ADS_KEEP)
         print(f"  stored: ads.csv +{gained} (Apple Ads results by closed week, {len(rows)} read)")
         return True
     data, err = pull_revenuecat.collect_revenuecat_and_cashflow(store, project_id_override=app["rc_project_id"])

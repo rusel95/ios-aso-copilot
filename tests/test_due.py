@@ -54,9 +54,15 @@ class DueCommand(unittest.TestCase):
     def test_it_prints_one_line_a_read_and_marks_the_days_gone_by(self):
         code, out, err = run("copilot.py", "due", "--store", str(SAMPLE), "--as-of", "2026-11-03")
         self.assertEqual(code, 0, out + err)
-        lines = [line for line in out.splitlines() if "H005" in line]
+        self.assertEqual(out.splitlines()[0], "1 to judge: H005 ua tide phrases")        # the window closed that day
+        lines = [line for line in out.splitlines()[1:] if "H005" in line]
         self.assertEqual(lines, ["2026-11-01  H005  ua  приплив; графік припливів  (missed)",
                                  "2026-11-03  H005  ua  приплив; графік припливів"])
+
+    def test_what_is_due_is_named_even_when_no_read_is_missing(self):
+        """A channel experiment is judged on no rank read, so the reads alone would not say its window closed."""
+        code, out, _ = run("copilot.py", "due", "--store", str(SAMPLE), "--as-of", "2026-11-14")
+        self.assertEqual(out.splitlines()[0], "2 to judge: C001 threads launch post, H005 ua tide phrases")
 
     def test_nothing_due(self):
         code, out, _ = run("copilot.py", "due", "--store", str(SAMPLE), "--as-of", "2026-10-01")

@@ -1,6 +1,6 @@
 # Marketing ledger · 2026-11-14 · store assets/sample/store
 
-7 hypotheses · 12 tracked keys · 38 observations on 4 dates (2026-10-05, 2026-11-09) · 2 priced storefronts
+8 hypotheses · 12 tracked keys · 38 observations on 4 dates (2026-10-05, 2026-11-09) · 2 priced storefronts
 
 **Coverage: 8 of 12 keys have a comparable pair, 1 have no successful observation at all; 2 requests failed.** A thin section below is thin because of this line, not because nothing moved.
 
@@ -10,17 +10,15 @@ _Every store file parsed cleanly._
 
 ## A · Hypothesis ledger — close before proposing
 
-| ID | Markets | Live since | Window | State | Its own basket ↑/↓/→ | Action |
-|---|---|---|---|---|---|---|
-| H001 | us | 2026-10-06 | 21d | judged: worked | 2 / 0 / 0 | closed |
-| H002 | ua | 2026-10-06 | 21d | judged: no-effect | 0 / 0 / 1 | closed |
-| H003 | us | 2026-10-06 | 21d | judged: adverse | 0 / 1 / 0 | closed |
-| H004 | ua | 2026-10-10 | 14d | judged: withheld | funnel — not rank-measured | closed |
-| H005 | ua | 2026-10-20 | 14d | DUE (25d ≥ 14d) | 1 / 0 / 0 (+1 unpaired) | judge now |
-| H006 | us | 2026-11-05 | 21d | open (12d left) | 0 / 0 / 0 (+1 unpaired) | wait |
-| H007 | us | — | 14d | not shipped | funnel — not rank-measured | ship it or drop it |
+| ID | What | Markets | Live since | Window | State | Its own basket ↑/↓/→ | Action |
+|---|---|---|---|---|---|---|---|
+| C001 | threads launch post | — | 2026-11-01 | 7d | DUE (13d ≥ 7d) | channel — not rank-measured | judge now |
+| H005 | ua tide phrases | ua | 2026-10-20 | 14d | DUE (25d ≥ 14d) | 1 / 0 / 0 (+1 unpaired) | judge now |
+| H006 | us surf forecast | us | 2026-11-05 | 21d | open (12d left) | 0 / 0 / 0 (+1 unpaired) | wait |
+| H007 | us paywall timing | us | — | 14d | not shipped (draft) | funnel — not rank-measured | ship it or drop it |
 
-4 judged · 1 due · 1 open · 1 not shipped
+4 judged · 2 due · 1 open · 1 not shipped
+Judged ones are not listed: 1 adverse · 1 no-effect · 1 withheld · 1 worked. `--all` lists them.
 
 ## B · Every tracked key — progress and regress (non-brand)
 

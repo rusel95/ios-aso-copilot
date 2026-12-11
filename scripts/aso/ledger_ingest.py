@@ -3,18 +3,49 @@ from __future__ import annotations
 
 import csv
 import datetime as dt
+import fcntl
 import json
 import math
+import os
 import re
 import sys
 from pathlib import Path
 
-from aso.ranks import brand_hit, series
+from aso.ledger_state import in_flight, verdict_of
+from aso.ranks import is_brand, loose_index, resolve_key, series, zero_result_keys
 from aso.store import (RANK_HEADER, hyp_markets, print_problems, read_brand_tokens, read_hypotheses, read_markets,
                        read_ranks)
 
 # Apple documents an approximate, changeable limit; this 3s minimum is a local guard, not a guarantee.
 DEFAULT_DELAY = 3.0
+
+
+def drop_brand(store: Path) -> int:
+    """Remove every brand row from ranks.csv, for a store that tracked brand keys before the rule. Returns how many.
+    The one place a row is deleted: git holds the old file, and a brand row was never evidence. Kept records are
+    written back byte for byte (the file mixes line endings), so the diff shows only what went."""
+    target = store / "metrics" / "ranks.csv"
+    brands = read_brand_tokens(store)
+    if not brands or not target.exists():
+        return 0
+    records, taken = [], []
+    with target.open(newline="", encoding="utf-8") as fh:
+        def lines():
+            for line in fh:
+                taken.append(line)
+                yield line
+        for cells in csv.reader(lines()):        # a quoted field may span lines: a record is every line it took
+            records.append(("".join(taken), cells[2] if len(cells) > 2 else ""))
+            taken.clear()
+    kept = records[:1] + [r for r in records[1:] if not is_brand(brands, r[1])]
+    if len(kept) < len(records):
+        tmp = target.with_name(target.name + ".dropping")        # the ledger is replaced whole or not at all
+        try:
+            tmp.write_text("".join(text for text, _ in kept), encoding="utf-8", newline="")
+            os.replace(tmp, target)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return len(records) - len(kept)
 
 
 def load_snapshot(path: Path):
@@ -50,6 +81,11 @@ def load_snapshot(path: Path):
 
 def ingest(store: Path, path: Path, date: str, source: str, depth, group: str):
     rows, rejected = load_snapshot(path)
+    brands = read_brand_tokens(store)
+    tracked = [r for r in rows if not is_brand(brands, r[1])]
+    if len(tracked) < len(rows):
+        print(f"skipped {len(rows) - len(tracked)} brand queries: a brand is never tracked", file=sys.stderr)
+    rows = tracked
     if rejected:
         print(f"REFUSED {len(rejected)} rows: position deeper than the result list that query "
               f"returned (stale value carried across snapshots), e.g. {rejected[:3]}", file=sys.stderr)
@@ -89,16 +125,21 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
     dates the window opens and closes, a kill criterion carrying real numbers, and every collision
     with work already in flight. The argument — change and mechanism — is not scaffolding and is
     left blank on purpose; a generated mechanism is a guess wearing a hypothesis's clothes.
+
+    The draft is written into the store's hypotheses folder unless `out` names another place: an id is taken
+    only by a file there, so two drafts printed and not saved would both be handed the same one, and a draft
+    sent to `out` takes no id (move it into hypotheses/ before drafting the next). A file already there is never replaced.
     """
     as_of = as_of or dt.date.today()
-    pairs, markets, hyps = series(read_ranks(store)), read_markets(store), read_hypotheses(store)
+    rows = read_ranks(store, as_of)
+    pairs, markets, hyps = series(rows), read_markets(store), read_hypotheses(store)
     market = market.lower()
     queries = [q.strip().lower() for q in queries if q.strip()]
     if not queries:
         sys.exit("--queries is required: an experiment with no basket cannot be judged")
     # 0. Brand queries are strictly excluded: they measure indexation only, never demand or acquisition.
     brands = read_brand_tokens(store)
-    brand_queries = [q for q in queries if any(brand_hit(b, q) for b in brands)]
+    brand_queries = [q for q in queries if is_brand(brands, q)]
     if brand_queries:
         sys.exit(f"Refusing to draft: {brand_queries} contains brand token(s). "
                  f"Brand queries measure indexation only, not demand. "
@@ -107,8 +148,12 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
     # 1. Refuse first, scaffold second. This is the failure this store already has nine of.
     # A row whose only observation is a failed request is a term we tried to look up, not one we
     # measured. Drafting against it opens a window on nothing, same as no row at all.
-    unmeasurable = [q for q in queries
-                    if not any(o["status"] != "error" for o in pairs.get((market, q), []))]
+    # every key the store tracks, the ones Apple returns nothing for too: a query names here the key the ledger will
+    # judge it by, so a spelling that is unmeasurable is refused, not swapped for a measurable look-alike
+    tracked = set(pairs) | set(zero_result_keys(rows))
+    index = loose_index(tracked)
+    key = {q: resolve_key(tracked, index, market, q) for q in queries}     # a key is stored as first written: "Tide Café"
+    unmeasurable = [q for q in queries if not any(o["status"] != "error" for o in pairs.get(key[q], []))]
     if unmeasurable:
         sys.exit(f"Refusing to draft: {market} has no successful observation for {unmeasurable}. Add these to "
                  f"the tracked basket and ingest a snapshot first, or the window closes on nothing. "
@@ -118,14 +163,15 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
               f"cannot be ranked against others by value.", file=sys.stderr)
 
     # 2. Collisions: same storefront in flight, and same query claimed by another hypothesis.
-    inflight = [h for h in hyps if not (h.get("verdict") or "").strip() and market in hyp_markets(h)]
+    inflight = [h for h in hyps if in_flight(h) and market in hyp_markets(h)]
     claimed = {q: h["id"] for h in hyps for q in
                [x.strip().lower() for x in (h.get("queries") or "").split(";") if x.strip()]
                if q in queries}
-    judged = [(h["id"], h.get("verdict")) for h in hyps
-              if (h.get("verdict") or "").strip() and market in hyp_markets(h)]
+    judged = [(h["id"], verdict_of(h)) for h in hyps if verdict_of(h) and market in hyp_markets(h)]
 
-    ids = [int(re.sub(r"\D", "", h.get("id") or "0") or 0) for h in hyps]
+    # an id is held by its file, readable or not: one with broken frontmatter is skipped by the reader and still there
+    held = [int(found[1]) for found in (re.match(r"H(\d+)", p.name) for p in (store / "hypotheses").glob("H[0-9]*.md")) if found]
+    ids = [int(re.sub(r"\D", "", h.get("id") or "0") or 0) for h in hyps] + held
     hid = f"H{max(ids + [0]) + 1:03d}"
     opens, closes = as_of, as_of + dt.timedelta(days=window)
 
@@ -135,13 +181,13 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
              "mechanism: >", "  # WHY that should move these queries. The causal story, not the hope.",
              "prediction: >", "  # A number and a date, per query. Baselines are listed below."]
     for q in queries:
-        obs = pairs[(market, q)][-1]
+        obs = pairs[key[q]][-1]
         pos = obs["position"] if obs["position"] is not None else f"beyond depth {obs['depth'] or '?'}"
         lines.append(f"  #   {q}: now {pos} (observed {obs['date']}, {obs['provider']}, "
                      f"status {obs['status']})")
     worst = "; ".join(
-        f"{q} not better than {pairs[(market, q)][-1]['position']}"
-        if pairs[(market, q)][-1]["position"] is not None else f"{q} still beyond depth"
+        f"{q} not better than {pairs[key[q]][-1]['position']}"
+        if pairs[key[q]][-1]["position"] is not None else f"{q} still beyond depth"
         for q in queries)
     lines += ["kill_criterion: >",
               f"  On {closes.isoformat()}, measured the same way: {worst}.",
@@ -160,16 +206,25 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
         lines.append("\nIn flight in this storefront right now: " + ", ".join(h["id"] for h in inflight)
                      + ". Two changes to one storefront inside one window cannot be told apart — "
                      "record this as a confound or wait.")
+    unshipped = [h for h in hyps if market in hyp_markets(h) and not verdict_of(h) and not in_flight(h)]
+    if unshipped:
+        lines.append("\nWritten for this storefront and not shipped: " + ", ".join(f"{h['id']} ({h.get('status') or 'no status'})" for h in unshipped)
+                     + ". Ship or revise it rather than writing a second one.")
     if claimed:
         lines.append("\nQueries already claimed by another hypothesis: "
                      + ", ".join(f"{q} → {i}" for q, i in claimed.items())
                      + ". Sharing a query means neither verdict is attributable.")
     text = "\n".join(lines) + "\n"
-    if out:
-        out.write_text(text, encoding="utf-8")
-        print(f"drafted {hid} → {out}")
-    else:
-        print(text)
+    if not out:
+        slug = re.sub(r"[^\w]+", "-", queries[0]).strip("-")      # not inside the f-string: a backslash there needs Python 3.12
+        out = store / "hypotheses" / f"{hid}-{market}-{slug}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with out.open("x", encoding="utf-8") as new:               # created, never written over a file that is there
+            new.write(text)
+    except FileExistsError:
+        sys.exit(f"Refusing to draft: {out} already exists.")
+    print(f"drafted {hid} → {out}")
     return hid
 
 
@@ -200,7 +255,7 @@ def ingest_by_observed_day(store: Path, snapshot: dict, group: str = "target", g
     return new
 
 
-def refresh_basket(rows: list, markets_filter, failed_only: bool) -> tuple:
+def refresh_basket(rows: list, markets_filter, failed_only: bool, brands=()) -> tuple:
     """({market: [keywords]}, {(market, keyword): group}) to ask again. A key's newest observation decides: by its
     date, then by its line, because history ingested after the fact sits below newer rows in the file."""
     latest = {}
@@ -210,14 +265,36 @@ def refresh_basket(rows: list, markets_filter, failed_only: bool) -> tuple:
     for (market, keyword), r in latest.items():
         if markets_filter and market not in markets_filter:
             continue
+        if is_brand(brands, keyword):
+            continue
         if failed_only and r["status"] != "error":
             continue
         basket.setdefault(market, []).append(keyword)
     return basket, {key: (r.get("group") or "target") for key, r in latest.items()}
 
 
-def refresh(store: Path, bundle: str, markets_filter, failed_only: bool, delay: float,
-            out_dir: Path):
+def sweep_lock() -> Path:
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "ios-aso-copilot" / "rank-sweep.lock"
+
+
+def refresh(store: Path, bundle: str, markets_filter, failed_only: bool, delay: float, out_dir: Path):
+    """The sweep below, while this process holds the machine's sweep lock. Apple's search limit is one per machine and
+    shared by every app and store, so a second sweep is refused, whichever command or menu started it. The lock goes
+    with the process, so a crashed sweep leaves none behind."""
+    if not math.isfinite(delay) or delay < DEFAULT_DELAY:
+        sys.exit(f"--delay must be at least {DEFAULT_DELAY:.1f} seconds; lower delays are refused")
+    lock = sweep_lock()
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    with lock.open("w") as held:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            sys.exit("REFUSED refresh: another rank sweep is running on this machine. Apple's search limit is shared by "
+                     "every app, so one runs at a time; run this again when it ends.")
+        return _sweep(store, bundle, markets_filter, failed_only, delay, out_dir)
+
+
+def _sweep(store: Path, bundle: str, markets_filter, failed_only: bool, delay: float, out_dir: Path):
     """Re-query the basket the store already tracks, then ingest it. One command, so that the
     weekly cadence a 21-day window depends on actually happens.
 
@@ -229,13 +306,11 @@ def refresh(store: Path, bundle: str, markets_filter, failed_only: bool, delay: 
     not a guarantee of success. Measured here on 2026-09-08: 6 workers at 0.1s lost 478 of 649
     queries; one worker at 1.0s still lost 135 of 261. Use --failed-only to retry missing observations.
     """
-    if not math.isfinite(delay) or delay < DEFAULT_DELAY:
-        sys.exit(f"--delay must be at least {DEFAULT_DELAY:.1f} seconds; lower delays are refused")
     import subprocess
     rows = read_ranks(store)
     if not rows:
         sys.exit("nothing tracked yet: ingest a snapshot before refreshing")
-    basket, groups = refresh_basket(rows, markets_filter, failed_only)
+    basket, groups = refresh_basket(rows, markets_filter, failed_only, read_brand_tokens(store))
     if not basket:
         print("nothing to refresh with those filters")
         return 0

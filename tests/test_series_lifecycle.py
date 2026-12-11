@@ -193,15 +193,17 @@ class TheHistoryBeforeTheOngoingRequest(unittest.TestCase):
                          newer + [{"Date": "2026-10-28", "Counts": "9"}])
         self.assertEqual(pull_funnel.merge_days([], older), older)
 
-    def pull(self, out, snapshot_fails=None):
+    def pull(self, out, snapshot_fails=None, first_of=None, snapshot_empty=()):
         recent = [f"2026-11-{n:02d}" for n in range(2, 11)]                    # the ongoing request: 11-02 .. 11-10
         early = [f"2026-10-{n:02d}" for n in range(19, 32)] + ["2026-11-01", "2026-11-02", "2026-11-03"]
 
         def fetch(request_id, report, raw_dir, prefix, **_):
             if request_id == "snap" and prefix == snapshot_fails:
                 raise RuntimeError("rate limited")
+            if request_id == "snap" and prefix in snapshot_empty:
+                return [], 0, 1, "2026-11-13"                                   # the report is there and holds no day
             # the ongoing request's first daily report was processed on 10-26: the week of 11-02 is its first whole one
-            days, count, first = (recent, 5, "2026-10-26") if request_id == "req" else (early, 9, "2026-11-13")
+            days, count, first = (recent, 5, (first_of or {}).get(prefix, "2026-10-26")) if request_id == "req" else (early, 9, "2026-11-13")
             if prefix == "lifecycle":
                 return [event(d, "Install", "US", count) for d in days], 1, 1, first
             discovery, downloads = self.rows(days, count)
@@ -227,6 +229,21 @@ class TheHistoryBeforeTheOngoingRequest(unittest.TestCase):
             self.assertEqual(weekly[("2026-11-02", "all")]["impressions"], "35")
             self.assertEqual(sorted({r["week_start"] for r in read_csv(Path(tmp) / "lifecycle.csv")}),
                              ["2026-10-19", "2026-10-26", "2026-11-02"])
+
+    def test_a_week_is_whole_only_from_the_later_of_the_two_reports(self):
+        # discovery began on 10-26 (whole from the week of 11-02) but downloads began on 11-02 (whole from 11-09): with
+        # no snapshot behind them the week of 11-02 holds discovery whole and downloads in part, and is not written
+        empty = {name: {"instances": []} for name in self.filled}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(type(self), "filled", empty):
+            code, weekly, said = self.pull(Path(tmp), first_of={"r3": "2026-11-02"})
+            self.assertEqual((code, weekly), (2, {}), said)
+            self.assertIn("no complete weekly observations", said)
+
+    def test_a_snapshot_with_one_funnel_report_empty_adds_no_week_written_by_half(self):
+        for empty in ("r14", "r3"):
+            with tempfile.TemporaryDirectory() as tmp:
+                code, weekly, said = self.pull(Path(tmp), snapshot_empty=(empty,))
+                self.assertEqual(sorted({week for week, _ in weekly}), ["2026-11-02"], empty)
 
     def test_a_snapshot_read_by_half_adds_no_earlier_week(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -278,6 +295,24 @@ class EveryWriter(unittest.TestCase):
                                    fetch_category_chart=mock.Mock(side_effect=AssertionError("must not run")))
         self.assertIn("in-app weeks: not set up", said)
         self.assertIn("chart positions: not set up", said)
+
+    def test_a_todo_placeholder_is_no_property_and_the_firebase_spelling_is_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            (store / "metrics" / "ranks.csv").write_text("date,market,keyword,group,position,popularity,difficulty,source,depth,status\n",
+                                                         encoding="utf-8")
+            config = store / "config.md"
+            config.write_text("**App ID**: 1000000001\n**Version**: 1.0\n**Firebase Project ID**: proj\n"
+                              "**GA4 Property ID**: TODO — set me\n", encoding="utf-8")
+            said = self.run_extras(store, store_weeks=mock.Mock(side_effect=AssertionError("a placeholder is not a dataset")))
+            self.assertIn("in-app weeks: not set up", said)
+            config.write_text("**App ID**: 1000000001\n**Version**: 1.0\n**Firebase Project ID**: proj\n"
+                              "**Firebase Property ID**: 123456\n", encoding="utf-8")
+            weeks = mock.Mock(return_value=["2026-11-02"] * 8)
+            said = self.run_extras(store, store_weeks=weeks)
+            self.assertEqual(weeks.call_args.args[1:3], ("proj", "analytics_123456"))
+            self.assertEqual(weeks.call_args.kwargs["limit"], cycle.TELEMETRY_WEEKS_PER_PASS)         # a first pass is not the whole history
+            self.assertIn("older weeks, if any, are read on the next pass", said)
 
     def test_a_store_set_up_for_them_gets_both(self):
         with tempfile.TemporaryDirectory() as tmp:

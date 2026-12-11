@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from tests.helpers import AS_OF, SAMPLE  # noqa: E402
+from tests.helpers import AS_OF, SAMPLE, run  # noqa: E402
 
 from aso.ledger_state import hypothesis_states, priority  # noqa: E402
 from aso.ranks import series, zero_result_keys  # noqa: E402
@@ -33,6 +33,32 @@ class States(unittest.TestCase):
     def test_age_is_counted_against_as_of(self):
         self.assertEqual((states()["H005"]["age_days"], states("2026-10-25")["H005"]["age_days"]), (25, 5))
         self.assertEqual(states("2026-10-25")["H005"]["state"], "open")
+
+    def test_a_change_that_goes_live_after_the_day_replayed_was_not_live_on_it(self):
+        before = states("2026-10-05")["H005"]               # H005 went live on 2026-10-20
+        self.assertEqual((before["state"], before["age_days"]), ("not-shipped", None))
+        self.assertEqual(states("2026-10-20")["H005"]["state"], "open")       # the day it goes live it is live, aged 0
+        self.assertEqual(states("2026-10-20")["H005"]["age_days"], 0)
+
+    def test_the_report_replays_the_ranks_of_its_day(self):
+        code, out, _ = run("ledger.py", "--store", str(SAMPLE), "report", "--as-of", "2026-10-05")
+        self.assertEqual(code, 0)
+        counts = next(line for line in out.splitlines() if "observations on" in line)
+        self.assertIn("on 1 dates (2026-10-05, 2026-10-05)", counts)          # the later sweeps are not yet taken
+        self.assertEqual(len(read_ranks(SAMPLE, dt.date(2026, 10, 5))), int(counts.split(" observations")[0].split()[-1]))
+        self.assertGreater(len(read_ranks(SAMPLE)), len(read_ranks(SAMPLE, dt.date(2026, 10, 5))))
+
+    def test_section_b_prints_a_key_once_between_the_limit_and_twice_the_limit(self):
+        import contextlib
+        import io
+        from aso.ledger_report import section_b
+        obs = lambda day, pos: {"date": day, "position": pos, "provider": "p", "legacy": False, "depth": "200", "status": "ok"}
+        pairs = {("us", f"key {n:02d}"): [obs("2026-01-01", 80 + n), obs("2026-02-01", 40)] for n in range(30)}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            section_b(pairs, {}, 25, [])
+        rows = [line for line in out.getvalue().splitlines() if line.startswith("| us |")]
+        self.assertEqual((len(rows), len(set(rows))), (30, 30))
 
     def test_default_reader_takes_only_h_files(self):
         self.assertEqual(sorted(states()), ["H001", "H002", "H003", "H004", "H005", "H006", "H007"])
@@ -82,10 +108,56 @@ class TwoSpellingsTrackedApart(unittest.TestCase):
         self.assertEqual(self.basket("a'b", pairs={}, empty=frozenset({("ua", "a\u2019b")}))["unmeasurable"], 1)
 
 
+class Frontmatter(unittest.TestCase):
+    def test_a_block_sign_alone_is_no_value_and_one_in_prose_is_text(self):
+        import tempfile
+        from pathlib import Path as P
+        with tempfile.TemporaryDirectory() as tmp:
+            (P(tmp) / "hypotheses").mkdir()
+            (P(tmp) / "hypotheses" / "H001-x.md").write_text(
+                "---\nid: H001\nmarkets: us\nqueries: a\nchange: Use the CTA Continue >\nmechanism: >-\n  folded on\n"
+                "  two lines\nprediction: >   # a number and a date\n  top 10\n---\n", encoding="utf-8")
+            h = read_hypotheses(P(tmp))[0]
+            self.assertEqual((h["change"], h["mechanism"], h["prediction"]), ("Use the CTA Continue >", "folded on two lines", "top 10"))
+
+
+    def test_the_scaffolds_guidance_comments_are_no_text(self):
+        import tempfile
+        from pathlib import Path as P
+        with tempfile.TemporaryDirectory() as tmp:
+            (P(tmp) / "hypotheses").mkdir()
+            (P(tmp) / "hypotheses" / "H001-x.md").write_text(
+                "---\nid: H001\nmarkets: us\nqueries: a\nchange: >\n  # WHAT changes\nmechanism:   # WHY it moves\n"
+                "prediction: >\n  # A number and a date\n  #   a: now 40\n  top 10\n---\n", encoding="utf-8")
+            (P(tmp) / "hypotheses" / "H002-y.md").write_text(
+                "---\nid: H002\nmarkets: us\nqueries: a\nchange: >\n  #1 on the title\n---\n", encoding="utf-8")
+            first, second = read_hypotheses(P(tmp))
+            self.assertEqual((first["change"], first["mechanism"], first["prediction"]), ("", "", "top 10"))
+            self.assertEqual(second["change"], "#1 on the title")      # a `#` with no space after it is text
+class Closed(unittest.TestCase):
+    def test_an_abandoned_hypothesis_is_closed_not_waiting_to_ship(self):
+        dropped = {"id": "H900", "markets": "us", "queries": "moon phase", "status": "abandoned", "_path": "H900-us-dropped-idea.md"}
+        found = states(extra=[dropped])["H900"]
+        self.assertEqual((found["state"], found["verdict"], found["title"]), ("judged", "abandoned", "us dropped idea"))
+
+    def test_a_channel_experiment_is_not_an_incomplete_rank_record(self):
+        found = states(extra=[{"id": "C900", "status": "live", "went_live": "2026-11-01", "_path": "C900-a-post.md"}])["C900"]
+        self.assertEqual((found["basket"], found["basket_reason"]), (None, "channel"))
+
+
 class Priority(unittest.TestCase):
-    def rows(self):
+    def rows(self, hyps=None):
         ranks = read_ranks(SAMPLE)
-        return priority(series(ranks), read_markets(SAMPLE), read_hypotheses(SAMPLE), read_brand_tokens(SAMPLE), None)
+        return priority(series(ranks), read_markets(SAMPLE), read_hypotheses(SAMPLE) if hyps is None else hyps,
+                        read_brand_tokens(SAMPLE), None)
+
+    def test_only_a_live_unjudged_hypothesis_holds_its_storefront(self):
+        def status(**fields):
+            return self.rows([{"id": "H900", "markets": "us", **fields}])[0]["status"]
+        self.assertEqual(status(went_live="2026-11-05"), "open hypothesis, not yet dominant")
+        self.assertEqual(status(status="draft"), "UNCLAIMED")                                    # written, never shipped
+        self.assertEqual(status(went_live="2026-11-05", verdict="worked"), "UNCLAIMED")
+        self.assertEqual(status(went_live="2026-11-05", status="abandoned"), "UNCLAIMED")
 
     def test_priority_order(self):
         top = self.rows()[0]

@@ -9,12 +9,73 @@ followed here. Changes are pushed to [github.com/rusel95/ios-aso-copilot](https:
 
 ## Unreleased
 
-- Removed `scripts/measure_velocity.py` (named nowhere; `scripts/global_velocity_audit.py` does the job) and the tracked `.claude/launch.json` that pointed at a temporary folder; `.claude/` is ignored.
 - `evals/evals.json`: three agent-level cases (orientation, judging a closed window, and a near miss that must not fire). Written, not run yet.
 - `collect` holds `marketing/.lock` and refuses a second pass on the same store, and writes `marketing/runs/<utc time>.json`: per stage its status and seconds, and for the pass the files touched and the rows each series gained. Closes roadmap item R-12 in part: there is still no resume.
 - A test scans every file in `references/` for backticked repository paths and fails on one that does not exist. The references no longer lean on a `specs/` folder that is not in the repository, `README.md` no longer describes the removed npx installer, `references/judge.md` states one demand rule (an unlisted term is below the cut, never zero) in place of a fixed popularity band, and `references/actions.md` has no orphan step numbers.
 - `.github/workflows/tests.yml` runs the unit tests on every push and pull request, on Python 3.10 and 3.12. It needs no secrets and reaches no service.
 - `reviews respond` needs `--queue-id Qnnn`: it refuses unless `queue.md` holds that entry with exactly this command, runs it once, and appends "Qnnn approved, executed" to `decisions.md`. `--dry-run` checks without posting. The other fenced commands still rest on the list in `references/commands.md`.
+
+## 3.2.0 — what was tried, what runs, what is next
+
+An audit on two real stores: the data was there, and a reader still could not tell what had been tried, what was
+running and what was planned. A hypothesis lost its description at every step: the export, the page, the report.
+
+- **A hypothesis says what it changes.** `hypotheses.json` gains `change` and `mechanism`, as the file's frontmatter
+  holds them; the card shows them above the prediction. Two new keys of every hypothesis, so `export` again before
+  `build`.
+- **In flight and Planned on the Ledger.** Two lists beside Judge: the open windows with the days left, and the
+  hypotheses written and not shipped, nearest to the store first (`staged`, `queued`, `draft`), each with what it
+  changes. A row opens its card.
+- **Section A lists what still asks for something.** Due, open and not shipped, each with its title; the judged ones
+  are one line of counts by verdict, and `ledger report --all` lists them. `status` and `brief` print the same
+  section, so they are shorter by the same rows.
+- **The report counts what the page counts.** It reads channel experiments (`C###`) too, as the export does; one is
+  marked `channel — not rank-measured`, not as a rank record with no markets.
+- **Only a live, unjudged hypothesis holds a storefront.** A draft that never shipped no longer turns every key of its
+  storefront into `open hypothesis, not yet dominant` in section C and in `keys.json`, and is no longer named as "in
+  flight" in a new draft. `status: abandoned` closes a hypothesis with no verdict: it is counted as judged,
+  `abandoned`, not as waiting to ship.
+- **`ledger draft` writes the file.** Into `hypotheses/<id>-<market>-<first query>.md` (`--out` for another place):
+  two drafts printed and not saved were handed the same id. A query is found whatever case the store holds its key
+  in; the line `propose` prints was refused for a key stored with capitals.
+- **`propose` describes the draft a storefront already has**: its id, status and what it changes.
+- **`due` names what is due first**, then the rank reads still needed: a window can be due with every read taken.
+- **Less to scroll.** `export` names the files it wrote and counts the rest. On the page the charts the app is not in
+  and the table of every tracked key are folded, and the sources strip moved below the figures.
+- **The answer's order** (`references/judge.md`): what was tried and what came of it, what is running, what is next;
+  the funnel and the money after, as context.
+- Removed `scripts/measure_velocity.py`: nothing called it.
+
+## 3.1.0 — the reasoning on the page
+
+The Ledger tab said which hypotheses worked, and not why. The judgement lived only in the store's markdown files.
+Now it is carried to the page, as written, and nothing on the page computes or judges it.
+
+- **The reasoning behind each verdict.** `hypotheses.json` gains `reasoning`: the latest `Verdict reasoning`
+  section of the hypothesis file (`{date, text}`, or `null`). The newest day in the heading wins; an undated
+  section loses to a dated one. Read as the file stands today, whatever `--as-of` says, like the verdict.
+- **Every hypothesis, and a card for each.** The Ledger lists all of them, newest first, with a filter by verdict or
+  state (`#/ledger?mark=worked`, a link, so it can be shared). A square or a row opens its card: title, verdict, live day
+  and window, prediction, kill criterion, confounds, the reads against the window, and the reasoning.
+- **A Notes tab.** The new `notes.json` carries the newest eight entries of `decisions.md` (dated on or before the
+  day exported) and the latest `reports/*cycle*.md` (by the day in its name). Plain escaped text; a long one is cut at
+  a line end and says so.
+- **`check` reads it too.** The new text sits in `data/`, so the clean check refuses an address, a key or an
+  account identifier in it, by file and kind, never by value; the export masks the store's own identifiers there
+  as it does in a confound.
+- **A new entity file, so re-export.** `notes.json` is the fourth entity file and `reasoning` a new key of every
+  hypothesis; `build` refuses an older `data/` until `export` has been run again. The contract stays `@1`: the
+  producer and the page are one skill.
+- **A brand query is never tracked** (#9). `ledger.py refresh` does not ask Apple for it, `ledger.py ingest` skips
+  it, and `ledger.py drop-brand` removes the rows an older store holds, whole records, through a file it swaps in. A
+  brand token is a whole word in every script: `сон` is no longer a hit inside `сонник`.
+- **A verdict word the page has no colour for** (`superseded`) is drawn as judged and named in the legend, instead
+  of an empty square.
+- **A menu-bar face, SwiftBar** (#7). Per store: hypotheses due, the last rank sweep, links to the page and the
+  folder, and collect, page and publish in Terminal (`assets/swiftbar/`, `references/swiftbar.md`). A store it cannot
+  read leaves the title at `?`, never `✓`.
+- **One rank sweep per machine, enforced.** `ledger.py refresh` holds `~/.cache/ios-aso-copilot/rank-sweep.lock`
+  and refuses a second sweep, whichever command, menu or project starts it; the lock goes with the process.
 
 ---
 
@@ -68,6 +129,48 @@ self-contained page. The same store and day give the same bytes.
   or clock in the export, no socket in a self-check).
 - `SKILL.md` is a router of a quarter of its size; its detail moved to `references/collect.md`,
   `export-and-page.md`, `judge.md`, `actions.md` and `commands.md`.
+- **What the review of this release found, fixed before it shipped.** `publish` without a folder replaces its
+  branch whole, so it now refuses a branch that holds anything but the page. The clean check refuses until the
+  owner has said what must not be published (`**Never publish**:` in `config.md`, or `none`). `rc` starts from the
+  app's first release, and a pull never stores the part of a week it began in as a week; the subscription
+  overview is dated by the day it was read; spend of a campaign that ran in several storefronts is
+  unattributed, not given to one. `--as-of` replays the ranks and demand of its day in the ledger report, and a
+  change that goes live after that day is not yet live. A funnel week is written only from the later of its
+  two reports' first whole Monday. The export names a row with stray cells, and a re-read week with a blank
+  replaces its earlier row. `info` reports the version of `package.json`. The scheduled rank reads rebase and
+  retry a push that lost a race.
+- **What a run on a real store found, fixed before it shipped.** A second `collect` that got no Apple Ads install
+  count appended every ads row again with a blank, and the export took the blank: installs and CPI read "nothing to
+  measure" for every week. A blank install count now never replaces a known one (`append_changed(..., keep=)`), and
+  a row that differs in nothing else is not appended. An In-app share above a whole (more `completed` than
+  `initiated`, from app versions that sent no start event) is unavailable, not 1481%. The funnel digest shows the
+  newest week, not every week a history pull recorded. A GA4 failure prints the error that ended it, one line.
+- **What was left of that review.** A series file of an older version no longer stops a pass with a `KeyError`: its
+  rows are kept and gain the new columns blank, and a header that is not a part of ours is refused, not guessed at.
+  A store that already holds a blank install count heals on read. `export` refuses a day before the one `data/`
+  holds (it would delete the later files) unless `--rewind` is given. The in-app weeks ignore a `TODO` placeholder,
+  read `Firebase Property ID` as the property, and take the newest eight weeks a pass. The radar keeps an empty
+  answer for a week Apple has settled instead of asking again every pass. `status` reads the chart of the store's
+  own storefront, not always Ukraine. The committed `.claude/launch.json` that named one machine's scratch folder
+  is gone, and a test fails on a tracked file that names one.
+- **What a second run on the real store found in that.** `status` shows the chart of the storefront that brings
+  the most first downloads in the funnel (config.md's first `Charts storefronts` still decides), not the one with
+  the most tracked keys: a basket is widest where it is searched, which is not where the app lives. A `Charts
+  genres` line with no genre the skill knows says so instead of "list index out of range".
+- **One pool of keywords.** Candidates lived in `ranks.csv`, the tracking lists, `ads/`, the hypotheses' `queries:`
+  and the popularity files, and what `keywords hints`, `keywords competitors` and `google suggest` found was only
+  printed. `keywords registry build` folds all of it, offline, into `keywords/registry.csv`: one logical row per
+  market and query, with where it came from (`sources`), whether the rank ledger tracks it, its latest position and
+  request status, its popularity (`below N` stays unknown, not zero), the hypotheses that name it, and an
+  own-metadata flag (the row is kept and left out of candidates and overlaps). A brand key (a whole-word hit of a
+  config.md brand token) is never tracked: every way in refuses it, and `build` drops one an older registry holds.
+  Append-only, no clock beyond `--as-of`, and a second build appends nothing. `keywords registry show` gives the counts by market and source, the
+  candidates not yet tracked and the largest overlaps; `keywords registry add`, and `--record` on `keywords hints`,
+  `keywords competitors`, `google suggest` and `harvest_keywords.py`, put what the network found into it with its
+  source. The two apostrophes stay two rows (U+0027 and U+2019 are two queries to Apple); `show` lists the pairs.
+  `add` takes only what a network command finds, and refuses (and names) a term starting with `=`, `+`, `-` or `@`; a key a
+  tracking list names is not shown as a candidate; a file with no `text` column, an unreadable text file, a basket for a market
+  that is no storefront and a store with no brand tokens are reported, not skipped quietly.
 
 **Changed behaviour to know about.** The pass pulls the funnel with the skill's own `pull_funnel.py` even
 when the app's store carries a script of that name: only the skill's collector writes closed Monday weeks,

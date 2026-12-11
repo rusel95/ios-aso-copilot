@@ -16,5 +16,5 @@ skills-lock.json
 *~
 
 
-# Local tool settings
-.claude/
+# Local preview settings (they name a scratch folder on one machine)
+.claude/launch.json

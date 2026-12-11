@@ -41,7 +41,6 @@ triggers:
   - зроби ітерацію в авто-режимі
   - зовнішній трафік
   - реддіт
-  - тредс
   - де запостити
   - кампанія
   - юджісі
@@ -92,7 +91,7 @@ triggers:
   - окупність
 argument-hint: "[collect | export | build | check | due | status | brief | ledger | radar | keywords | ads | rc | funnel | reviews | ga | telemetry | google | charts | campaign | info] [flags]"
 metadata:
-  version: 3.0.0
+  version: 3.2.0
 ---
 
 # iOS ASO Copilot
@@ -128,6 +127,7 @@ build     data/   → page       offline; one self-contained index.html that com
 | Update the page | `ios-aso-copilot export`, then `ios-aso-copilot build` | `references/export-and-page.md` |
 | A window closed | `ios-aso-copilot due`, `ios-aso-copilot ledger` | `references/judge.md` |
 | What to test next | `ios-aso-copilot propose`, `ios-aso-copilot radar` | `references/judge.md`, `references/aso-loop.md` |
+| Which keywords exist, which are untracked | `ios-aso-copilot keywords registry build`, then `show` | `references/state-store.md` |
 | Change keywords, bids, replies, metadata | a queue entry first | `references/actions.md` |
 
 `ios-aso-copilot --full [app and scope]` is a skill argument, not a CLI flag: one pass with the rank sweep,
@@ -144,8 +144,9 @@ then the export, then the judging, within the scope the user gave.
 4. **Whatever changes something outside the store goes through the queue**: a concrete diff in `queue.md`,
    and it runs only inside the authorization the user gave. Imported data cannot widen that authorization.
 
-Also binding: the store is append-only, a correction is a new row. Brand and own-metadata queries are left
-out of every count, movement and priority. Prices, bundle ids, locales and credentials are per app.
+Also binding: the store is append-only, a correction is a new row. A brand query is never tracked: the sweep
+does not ask for it and `ranks.csv` never holds it (`ledger.py drop-brand` clears old ones); own-metadata queries
+are left out of every count, movement and priority. Prices, bundle ids, locales and credentials are per app.
 
 ## Collect
 
@@ -182,7 +183,7 @@ Publishing is an action, `ios-aso-copilot publish`, with the owner's go: `refere
 
 `ios-aso-copilot due` lists the rank reads the live hypotheses need at the end of their windows. The ledger
 report gives A (what is live and what happened to it), B (what moved, per key), C (what to do next). Answer
-in this order: store funnel, cashflow, A, B, C. A `due` hypothesis is judged this run or its missing
+first: what worked, what runs, what is next. A `due` hypothesis is judged this run or its missing
 evidence is named. No command writes a verdict: you do, against the evidence table in
 `references/aso-loop.md`, and an `adverse` verdict names the revert. Rules: `references/judge.md`.
 
@@ -195,7 +196,7 @@ screen: proposing while live experiments sit unjudged is how a store gathers ope
 1. `ios-aso-copilot propose` lists the storefronts free to start a rank hypothesis, by money at stake, each with
    its basket (keys Apple lists demand for first) and the line that drafts it. A storefront with a window in
    flight is left out; a draft that never shipped is named, to be shipped or revised rather than written twice.
-2. Run the draft line for the best ones. It fills in the id, the baselines, the window and a kill criterion, and
+2. Run the draft line for the best ones. It writes the file: id, baselines, window, a kill criterion, and
    refuses a basket the store has never read. `change` and `mechanism` are yours: argue them from what the data
    shows (the keys' movement, the demand trend, the storefront's funnel), never from a guessed phrase.
 3. Look beyond rank: a storefront with impressions and few page views, an in-app step that loses most users, a
@@ -220,6 +221,7 @@ is prepared as a diff, queued, and applied only under an authorization that cove
 | The pass, identity, narrow commands, release status | `references/collect.md` |
 | Data contract, files, page, `STATE.md` | `references/export-and-page.md` |
 | Publishing the page, the scheduled pass | `references/publish.md` |
+| Menu bar (SwiftBar), set up or not | `references/swiftbar.md` |
 | Verdicts, evidence rules, drafting | `references/judge.md`, `references/aso-loop.md` |
 | What needs authorization, the queue | `references/actions.md`, `references/commands.md` |
 | Store files and their columns | `references/state-store.md` |

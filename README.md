@@ -97,7 +97,7 @@ One store per project: run it from each app's repository, or pass `--store`.
 1. Detects ASO phase live: `P0-prelaunch → P1-review → P2-cold → P3-measure`
 2. Runs keyword rank audit across 25 markets with opportunity scoring
 3. Records weekly metrics, appends to `marketing/metrics/`
-4. Judges hypotheses when their window closes, writes verdicts
+4. Names the hypotheses whose window closed; the verdict is written by you or the model, never by a command
 5. Drafts next keyword hypothesis from opportunity leaderboard
 6. Prepares App Store metadata changes up to the approval fence
 7. Queues anything requiring human approval to `marketing/queue.md`

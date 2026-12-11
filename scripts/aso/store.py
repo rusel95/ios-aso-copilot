@@ -77,6 +77,26 @@ def append_csv(path: Path, cols: list, rows: list) -> None:
     if not rows:
         return
     new = not path.is_file()
+    if not new:
+        with path.open(encoding="utf-8", newline="") as fh:
+            held = next(csv.reader(fh), [])
+        if held != cols:
+            # A file written by an older version has fewer columns: rows appended under its header would land in the
+            # wrong columns. Its rows are kept and gain the new columns blank; a header that is not a subset is not ours.
+            if not set(held) <= set(cols):
+                raise ValueError(f"{path.name}: its header {held} is not a part of {cols}; migrate the file by hand first")
+            old = read_csv(path)
+            if any(None in r for r in old):         # a row with more cells than the header: which column each is for is unknown
+                raise ValueError(f"{path.name}: a row holds more cells than its header names; migrate the file by hand first")
+            tmp = path.with_name(path.name + ".migrating")      # the file is replaced whole or not at all
+            try:
+                with tmp.open("w", encoding="utf-8", newline="") as fh:
+                    writer = csv.DictWriter(fh, fieldnames=cols, lineterminator="\n")
+                    writer.writeheader()
+                    writer.writerows(old)
+                os.replace(tmp, path)
+            finally:
+                tmp.unlink(missing_ok=True)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8", newline="") as fh:
         writer = csv.DictWriter(fh, fieldnames=cols, lineterminator="\n")
@@ -85,24 +105,32 @@ def append_csv(path: Path, cols: list, rows: list) -> None:
         writer.writerows(rows)
 
 
-def append_changed(path, cols: list, rows: list, key: tuple) -> int:
+def append_changed(path, cols: list, rows: list, key: tuple, keep: tuple = ()) -> int:
     """Append the rows that say something the file does not: a new key, or values that differ from the latest row
-    stored for that key. `captured` and `source` are not values. Returns how many were appended."""
+    stored for that key. `captured` and `source` are not values. `keep` names columns where a blank is no answer: the
+    source gave nothing this time, so the value already stored stands, and a row that differs in nothing else is not
+    appended (a blank that replaced a known count would read as "nothing to measure"). Returns how many were appended."""
     values = [c for c in cols if c not in key and c not in ("captured", "source")]
     latest = {}
     for stored in read_csv(path):
-        latest[tuple(stored[k] for k in key)] = tuple(stored[v] for v in values)
+        latest[tuple(stored.get(k, "") for k in key)] = {v: stored.get(v, "") for v in values}     # a file of an older version lacks some
     new = []
     for row in rows:
-        found, said = tuple(str(row[k]) for k in key), tuple(str(row[v]) for v in values)
-        if latest.get(found) != said:
+        found, said = tuple(str(row[k]) for k in key), {v: str(row[v]) for v in values}
+        known = latest.get(found)
+        for column in keep:
+            if known and said[column] == "" and known[column] != "":
+                said[column], row = known[column], {**row, column: known[column]}
+        if known != said:
             latest[found] = said
             new.append(row)
     append_csv(path, cols, new)
     return len(new)
 
 
-def read_ranks(store: Path):
+def read_ranks(store: Path, as_of=None):
+    """Every rank observation of the store; with `as_of`, only those dated on or before that day, so a replay of an
+    earlier day sees what that day could have seen."""
     path = store / "metrics" / "ranks.csv"
     if not path.exists():
         return []
@@ -138,7 +166,7 @@ def read_ranks(store: Path):
         # provider; the rest of the string is a note, and matching it exactly would make every
         # pair incomparable for the sole reason that each observation described itself.
         r["provider"] = re.split(r"[@\s]", (r.get("source") or "").strip(), maxsplit=1)[0]
-    return rows
+    return rows if as_of is None else [r for r in rows if (r.get("date") or "") <= as_of.isoformat()]
 
 
 def read_markets(store: Path):
@@ -193,9 +221,11 @@ def read_hypotheses(store: Path, kinds=("H",)):
             if field:
                 key = field.group(1)
                 # frontmatter written from the template keeps its inline "# what this field means"
-                value = re.sub(r"\s+#.*$", "", field.group(2)).strip().strip(">|").strip()
-                meta[key] = value
-            elif key and line.strip():
+                # (`\s*` above has eaten the spaces before a comment that starts the value, so that one is `^#`)
+                value = re.sub(r"\s+#.*$|^#(?:\s.*)?$", "", field.group(2)).strip()
+                # `>` or `|` alone opens a block and is no value; at the end of prose ("Continue >") it is text
+                meta[key] = "" if re.fullmatch(r"[>|][+-]?[1-9]?", value) else value
+            elif key and line.strip() and not re.match(r"\s*#(\s|$)", line):    # a `# ` line is the scaffold's guidance, not text
                 meta[key] = (meta[key] + " " + line.strip()).strip()
         meta["_path"] = path.name
         if not (meta.get("id") or "").strip():

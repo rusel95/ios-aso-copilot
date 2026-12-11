@@ -69,6 +69,86 @@ class ProposeCommand(unittest.TestCase):
             self.assertRegex(out, r'ledger\.py --store \S+ draft --market ua --queries "[^"]+"')
             self.assertNotIn("tidepool", out.lower().split("1. ua", 1)[1])     # a brand key is never a target
 
+    def test_a_draft_already_written_for_the_storefront_is_described(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            path = store / "hypotheses" / "H006-us-surf-forecast.md"         # the window in flight in us gets its verdict
+            path.write_text(re.sub(r"(?m)^verdict:.*$", "verdict: no-effect", path.read_text(encoding="utf-8"), count=1), encoding="utf-8")
+            code, out, _ = run("copilot.py", "propose", "--store", str(store), "--as-of", "2026-11-14")
+            self.assertEqual(code, 0)
+            self.assertIn("already drafted, never shipped: H007", out)
+            self.assertIn("   H007 (draft) us paywall timing: us paywall moves after the first chart", out)
+
+
+class DraftCommand(unittest.TestCase):
+    def draft(self, store, market, queries):
+        return run("ledger.py", "--store", str(store), "--as-of", "2026-11-14", "draft", "--market", market, "--queries", queries)
+
+    def test_a_draft_is_written_into_the_store_so_its_id_is_taken(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            code, out, err = self.draft(store, "us", "moon phase")
+            self.assertEqual(code, 0, out + err)
+            written = store / "hypotheses" / "H008-us-moon-phase.md"
+            self.assertIn("id: H008", written.read_text(encoding="utf-8"))
+            self.assertIn("drafted H008", out)
+            self.draft(store, "us", "tide times")
+            self.assertTrue((store / "hypotheses" / "H009-us-tide-times.md").is_file())       # the next one, not H008 again
+
+    def test_a_key_stored_with_capitals_is_found(self):
+        """`propose` prints a key as the store holds it; the draft line it gives must not be refused for its case."""
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            with (store / "metrics" / "ranks.csv").open("a", encoding="utf-8") as ranks:
+                ranks.write("2026-11-09,us,Tide Café,target,12,,,itunes-search-api,200,ok\n")
+            code, out, err = self.draft(store, "us", "Tide Café")
+            self.assertEqual(code, 0, out + err)
+            text = (store / "hypotheses" / "H008-us-tide-café.md").read_text(encoding="utf-8")
+            self.assertIn("tide café: now 12", text)
+
+    def test_a_file_the_reader_skips_still_holds_its_id_and_is_never_written_over(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            broken = store / "hypotheses" / "H008-us-moon-phase.md"          # no frontmatter: not in the ledger, and still a file
+            broken.write_text("notes, never finished\n", encoding="utf-8")
+            code, out, err = self.draft(store, "us", "moon phase")
+            self.assertEqual(code, 0, out + err)
+            self.assertEqual(broken.read_text(encoding="utf-8"), "notes, never finished\n")
+            self.assertTrue((store / "hypotheses" / "H009-us-moon-phase.md").is_file())
+
+    def test_a_draft_that_never_shipped_is_named_in_the_new_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            code, out, err = self.draft(store, "us", "moon phase")
+            self.assertEqual(code, 0, out + err)
+            text = (store / "hypotheses" / "H008-us-moon-phase.md").read_text(encoding="utf-8")
+            self.assertIn("not shipped: H007 (draft)", text)               # beside the window in flight, which is named apart
+            self.assertIn("In flight in this storefront right now: H006", text)
+            self.assertNotIn("In flight in this storefront right now: H006, H007", text)
+    def test_an_out_file_is_never_written_over(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store, out_path = copy_store(tmp), Path(tmp) / "elsewhere" / "draft.md"
+            code, out, err = run("ledger.py", "--store", str(store), "--as-of", "2026-11-14", "draft", "--market", "us",
+                                 "--queries", "moon phase", "--out", str(out_path))
+            self.assertEqual(code, 0, out + err)
+            first = out_path.read_text(encoding="utf-8")
+            code, out, err = run("ledger.py", "--store", str(store), "--as-of", "2026-11-14", "draft", "--market", "us",
+                                 "--queries", "tide times", "--out", str(out_path))
+            self.assertNotEqual(code, 0)
+            self.assertIn("already exists", err)
+            self.assertEqual(out_path.read_text(encoding="utf-8"), first)
+    def test_a_query_names_the_key_the_ledger_judges_not_a_measurable_look_alike(self):
+        """`tide café` returns nothing and `Tide Café` has a position: the lowercase query is the first key, and unmeasurable."""
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            with (store / "metrics" / "ranks.csv").open("a", encoding="utf-8") as ranks:
+                ranks.write("2026-11-09,us,Tide Café,target,12,,,itunes-search-api,200,ok\n"
+                            "2026-11-09,us,tide café,target,,,,itunes-search-api,200,no-results\n")
+            code, out, err = self.draft(store, "us", "tide café")
+            self.assertNotEqual(code, 0)
+            self.assertIn("no successful observation", err)
+            self.assertEqual(list((store / "hypotheses").glob("H008*")), [])
+
 
 if __name__ == "__main__":
     unittest.main()

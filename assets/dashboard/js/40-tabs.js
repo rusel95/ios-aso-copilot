@@ -111,8 +111,11 @@ ASO.pages["#/ads"] = function (payload, today) {
   var share = ASO.listOf(payload, "impression_share", "rows");
   out += '<div class="blocks"><section class="block">\n<h2>Impression share</h2>' + (share ? ASO.measured(share.family) + '<ul class="next range">' +
     share.rows.map(function (r) {
-      return '<li><span class="id">' + ASO.esc(r.market) + "</span> <span>" + ASO.esc(r.term) + '</span> <span class="mono">#' + r.rank +
-        '</span> <span class="mono strong">' + ASO.fmt(r.share_low, "ratio") + (r.share_high !== r.share_low ? "–" + ASO.fmt(r.share_high, "ratio") : "") + "</span></li>";
+      // a blank cell is null, and null is not a zero: it is drawn as a dash, never as #null or 0.0%
+      var share = function (value) { return typeof value === "number" ? ASO.fmt(value, "ratio") : "–"; };
+      return '<li><span class="id">' + ASO.esc(r.market) + "</span> <span>" + ASO.esc(r.term) + '</span> <span class="mono">' +
+        (typeof r.rank === "number" ? "#" + r.rank : "–") + '</span> <span class="mono strong">' + share(r.share_low) +
+        (r.share_high !== r.share_low ? "–" + share(r.share_high) : "") + "</span></li>";
     }).join("") + "</ul>" : ASO.gapNote({ code: "no_source", reason: "No data file holds a reading of it." })) + "</section>";
 
   var heads = ASO.listOf(payload, "demand", "rows"), cuts = ASO.listOf(payload, "demand", "cuts");
@@ -180,8 +183,12 @@ ASO.pages["#/how"] = function (payload) {
     '<section class="block">\n<h2>How to read a figure</h2><dl class="terms"><dt>Measured</dt><dd>A value read from a source. Open it to see its ' +
     "definition, its source and the day it was fetched.</dd><dt>Approximation</dt><dd>Marked ≈. It stands in for something that cannot be measured " +
     'directly; its panel says how.</dd><dt>Missing</dt><dd>Words on a hatched mark, never a zero. A measured zero reads 0.</dd></dl><dl class="terms">' +
-    codes + '</dl></section><section class="block">\n<h2>Rules the page keeps</h2><ul class="plain"><li>Every figure comes from a data file; the page ' +
+    codes + '</dl></section><section class="block">\n<h2>The written parts</h2><dl class="terms">' + Object.keys(payload.catalog.prose).sort().map(function (key) {
+      var part = payload.catalog.prose[key];
+      return "<dt>" + ASO.esc(part.title) + "</dt><dd>" + ASO.esc(part.definition) + ' <span class="meta">' + ASO.esc(part.source) + "</span></dd>";
+    }).join("") + '</dl></section><section class="block">\n<h2>Rules the page keeps</h2><ul class="plain"><li>Every figure comes from a data file; the page ' +
     "computes none.</li><li>Only closed weeks are shown.</li><li>A rank sweep that read under half of the tracked keys is left out of trends.</li>" +
-    "<li>A source older than " + ASO.STALE_AFTER + " days is marked stale, by the reader's clock.</li><li>The page writes no verdict and no forecast.</li>" +
+    "<li>A source older than " + ASO.STALE_AFTER + " days is marked stale, by the reader's clock.</li><li>The page writes no verdict and no forecast; " +
+    "the reasoning it shows is the text of the store's own files.</li>" +
     '</ul><p class="meta">Data as of ' + ASO.esc(payload.hypotheses.as_of) + ".</p></section></div>";
 };
