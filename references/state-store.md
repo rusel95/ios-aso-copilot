@@ -20,7 +20,7 @@ marketing/
 ├── config.md            this repo's App Store Connect app id + version · static, never rewritten
 ├── STATE.md            written by the export from data/ · read first · holds no authority of its own
 ├── decisions.md         append-only
-├── queue.md             pending approvals · entries stay when executed (`reviews respond` appends "Qnnn approved, executed" to `decisions.md`) and are removed when abandoned
+├── queue.md             pending approvals · entries stay when executed (`reviews respond` appends "Qnnn approved, executed" to `decisions.md`, and the export then leaves them out of the queue) and are removed when abandoned
 ├── hypotheses/
 │   ├── TEMPLATE.md
 │   └── H001-<slug>.md   one file per hypothesis
@@ -336,13 +336,14 @@ the new position had always been held.
 
 ## Queued action — `queue.md`
 
-`reviews respond --queue-id Qnnn` runs only when entry Qnnn holds exactly that command, and only once: it then appends "Qnnn approved, executed" to `decisions.md` and leaves the entry. Remove an entry when it is abandoned or has been recorded.
+`reviews respond --queue-id Qnnn` runs only when entry Qnnn holds exactly that command and an `**Approved**:` line, and only once: it takes a claim (`.claims/Qnnn`) before calling `asc`, then appends "Qnnn approved, executed" to `decisions.md` and leaves the entry. A run killed after the call leaves the claim and the next run refuses: check the review in App Store Connect, then record it or delete the claim. Remove an entry only when it is abandoned; an executed one stays, and the export does not list it as waiting.
 
 ```markdown
 ### Q003 · queued 2026-09-10 · fence: publishes
 **Effect in plain language**: replies publicly, under your name, to the 1★ review from "mkdev".
 **Command**: asc reviews respond --review-id <ID> --response "<text>"
 **Preconditions**: review still unanswered; text unchanged since drafting.
+**Approved**: 2026-09-10, user said yes in chat   <- added only once the user has approved exactly this command
 ```
 
 Every entry: the **exact** runnable command with no placeholders left to fill in, the effect in one
@@ -355,7 +356,7 @@ against a world that has since moved; a stale entry is re-planned, not executed 
 `collect` creates `marketing/.lock` before it reads anything and removes it at the end, also when a stage fails or
 the pass crashes with an exception; a second `collect` on the same store is refused while the file exists. A lock
 left by a killed process is removed by hand after checking what the pass wrote. At the end `collect` writes
-`marketing/runs/<utc time>.json`: the stages in listed order with `status` (`clean`, `needs a look`, `failed`) and
+`marketing/runs/<utc time>.json` (to the microsecond, so two passes never share a name): the stages in listed order with `status` (`clean`, `needs a look`, `failed`) and
 `seconds`, `files_touched`, and `rows_added` per series file. Stages run side by side, so files and rows belong to
 the pass, not to one stage. The folder is a log: keep it out of the published page, and out of git if the store is.
 

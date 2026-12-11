@@ -111,10 +111,20 @@ def cmd_reviews_respond(args):
     if getattr(args, "dry_run", False):
         print(f"DRY RUN: {queue_id} would run: {shlex.join(command)}")
         return 0
-    result = subprocess.run(command)
-    if result.returncode == 0:
-        queue_gate.record_execution(store, queue_id, f"replied to review {args.review_id}")
-    return result.returncode
+    if not queue_gate.claim(store, queue_id):
+        print(f"REFUSED reviews respond: {queue_id} is being run by another process")
+        return 1
+    try:
+        result = subprocess.run(command)
+    except OSError:                                    # asc could not start: nothing was posted
+        queue_gate.release(store, queue_id)
+        raise
+    if result.returncode != 0:                         # asc refused the reply: free the entry for a retry
+        queue_gate.release(store, queue_id)
+        return result.returncode
+    queue_gate.record_execution(store, queue_id, f"replied to review {args.review_id}")
+    queue_gate.release(store, queue_id)
+    return 0
 
 
 def pages_url(remote: str, path: str = ""):

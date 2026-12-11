@@ -129,10 +129,11 @@ class ReviewReplyNeedsApproval(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
 
-    def queue(self, command):
+    def queue(self, command, approved=True):
         with (self.store / "queue.md").open("a", encoding="utf-8") as fh:
             fh.write(f"\n### Q003 · queued 2026-11-16 · fence: publishes\n**Effect in plain language**: replies publicly.\n"
-                     f"**Command**: {command}\n**Preconditions**: review still unanswered.\n")
+                     f"**Command**: {command}\n**Preconditions**: review still unanswered.\n"
+                     + ("**Approved**: 2026-11-16, the user said yes in chat\n" if approved else ""))
 
     def respond(self, queue_id=None, dry_run=False):
         import argparse
@@ -176,6 +177,57 @@ class ReviewReplyNeedsApproval(unittest.TestCase):
         self.assertIn("### Q003", (self.store / "queue.md").read_text(encoding="utf-8"))   # the entry stays
         self.assertEqual(self.respond("Q003")[0], 1)                             # the same entry does not run twice
         self.assertEqual(len(self.calls_made()), 1)
+
+    def test_an_entry_nobody_approved_is_refused(self):
+        import shlex
+        self.queue(shlex.join(self.REPLY), approved=False)               # what `auto` mode writes: pending
+        code, said = self.respond("Q003")
+        self.assertEqual(code, 1)
+        self.assertIn("Approved", said)
+        self.assertEqual(self.calls_made(), [])
+
+    def test_only_one_of_two_concurrent_runs_may_claim_an_entry(self):
+        import threading
+        from aso import queue_gate
+        won, barrier = [], threading.Barrier(8)
+
+        def attempt():
+            barrier.wait()
+            won.append(queue_gate.claim(self.store, "Q003"))
+        threads = [threading.Thread(target=attempt) for _ in range(8)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual(won.count(True), 1)
+
+    def test_a_run_that_died_after_the_call_leaves_a_claim_that_blocks_a_repeat(self):
+        import shlex
+        from aso import queue_gate
+        self.queue(shlex.join(self.REPLY))
+        self.assertTrue(queue_gate.claim(self.store, "Q003"))            # the killed run: claimed, never recorded
+        code, said = self.respond("Q003")
+        self.assertEqual(code, 1)
+        self.assertIn("claimed", said)
+        self.assertEqual(self.calls_made(), [])
+
+    def test_a_failed_reply_frees_the_entry_for_a_retry(self):
+        import shlex
+        self.queue(shlex.join(self.REPLY))
+        with mock.patch("aso.commands.ads_actions.subprocess.run", return_value=mock.Mock(returncode=1)):
+            self.assertEqual(self.respond("Q003")[0], 1)
+        self.assertFalse((self.store / ".claims" / "Q003").exists())
+        self.assertNotIn("Q003 approved", (self.store / "decisions.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.respond("Q003")[0], 0)
+
+    def test_an_executed_entry_is_no_longer_pending_in_the_export(self):
+        import datetime as dt
+        import shlex
+        from aso.dashboard.export import queue
+        self.queue(shlex.join(self.REPLY))
+        day = dt.date(2026, 11, 20)
+        pending = lambda: [q["id"] for q in queue(self.store, day)]  # noqa: E731
+        self.assertIn("Q003", pending())
+        self.assertEqual(self.respond("Q003")[0], 0)
+        self.assertNotIn("Q003", pending())
 
 
 class Sizes(unittest.TestCase):
