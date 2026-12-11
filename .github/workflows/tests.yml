@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   unittest:
-    runs-on: ubuntu-latest
+    runs-on: macos-latest   # the SwiftBar plugin uses BSD `date -j`
     strategy:
       fail-fast: false
       matrix:
