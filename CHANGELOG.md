@@ -7,6 +7,14 @@ followed here. Changes are pushed to [github.com/rusel95/ios-aso-copilot](https:
 
 ---
 
+## Unreleased
+
+- `evals/evals.json`: three agent-level cases (orientation, judging a closed window, and a near miss that must not fire). Written, not run yet.
+- `collect` holds `marketing/.lock` and refuses a second pass on the same store, and writes `marketing/runs/<utc time>.json`: per stage its status (`not run` for one the pass never reached) and seconds, and for the pass the files touched and the rows each series gained. Closes roadmap item R-12 in part: there is still no resume.
+- A test scans every file in `references/` for backticked repository paths and fails on one that does not exist. The references no longer lean on a `specs/` folder that is not in the repository, `README.md` no longer describes the removed npx installer, `references/judge.md` states one demand rule (an unlisted term is below the cut, never zero) in place of a fixed popularity band, and `references/actions.md` has no orphan step numbers.
+- `.github/workflows/tests.yml` runs the unit tests on every push and pull request, on macOS and Python 3.13 (the SwiftBar plugin reads dates with BSD `date`; the help goldens are recorded on 3.13+, and older versions print `--country, -c COUNTRY` differently). It needs no secrets and reaches no service.
+- `reviews respond` needs `--queue-id Qnnn`: it refuses unless `queue.md` holds that entry with exactly this command and an `**Approved**:` line (an entry `auto` mode wrote is pending, not approved), takes a claim in `.claims/` before calling `asc`, runs it once, and appends "Qnnn approved, executed" to `decisions.md`; the export no longer lists an executed entry as waiting. A run killed after the call, or an `asc` that exits non-zero, leaves its claim and the next run refuses until a person looks. The approval line must start with a date, a duplicate or malformed entry is refused, and only a `## <day> — Qnnn approved, executed` heading of `decisions.md` counts as an execution (the export honours `--as-of` for it). The mark is text an agent can also write: the gate stops a slip, it does not prove consent. `--dry-run` checks without posting. The other fenced commands still rest on the list in `references/commands.md`.
+
 ## 3.2.0 — what was tried, what runs, what is next
 
 An audit on two real stores: the data was there, and a reader still could not tell what had been tried, what was
