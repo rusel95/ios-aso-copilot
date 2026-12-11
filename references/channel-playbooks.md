@@ -83,11 +83,8 @@ App Store: https://apps.apple.com/app/id<APP_ID>?ct=reddit_iosapps_abc
 
 ## 2. Threads & Twitter/X: Visual Hooks & The Anti-iCloud Tax
 
-> **Threads posting is its own skill, `threads-posting`, kept in the app repo** beside `marketing/social/`: the owner's tone
-> and content rules, the planned batch, the listening scan that drafts replies to people who state the problem, the approval
-> queue and the browser runbook. Use it for anything that plans, drafts or publishes on Threads. This section only supplies
-> angles for a `C<NNN>` hypothesis; where an angle below puts a link in the post, the app's own rules decide whether a link is allowed at all.
-
+> Threads posting is its own skill, `threads-posting`, kept in the app repo. Use it to plan, draft or publish on Threads;
+> its link rules win over the angles below, which only feed a `C<NNN>` hypothesis.
 On microblogging platforms, attention spans are 2 seconds. The winning angle is financial relief + visual proof.
 
 ### Angle 1: "The Anti-iCloud Tax"
@@ -107,7 +104,7 @@ On microblogging platforms, attention spans are 2 seconds. The winning angle is 
 - **Post**: one real number from your own account or funnel, what you concluded, a closing question. The tracked link goes in the
   first reply or the bio, not the post.
 - **Measure**: ≥3 replies carrying a concrete practice plus clicks on the token, counted by hand; a generic "nice" does not count.
-  Installs are a bonus. Revenue and funnel figures are the owner's business data: draft them, the owner decides what is published.
+  Installs are a bonus.
 
 ---
 
