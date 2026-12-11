@@ -44,12 +44,19 @@ class Run:
         try:
             fd = os.open(self.lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
         except FileExistsError:
-            held = self.lock.read_text(encoding="utf-8", errors="replace").strip()
+            try:
+                held = self.lock.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:                                # the holder finished between our two looks
+                held = ""
             raise StoreLocked(f"{self.lock} exists ({held or 'no details'}): another pass is writing this store. "
                               "If none is running, check what it left, then remove the file.") from None
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(f"pid {os.getpid()} since {self.started:%Y-%m-%dT%H:%M:%SZ}")
-        self.before = _state(self.store)
+        try:                                               # __exit__ does not run when __enter__ raises
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(f"pid {os.getpid()} since {self.started:%Y-%m-%dT%H:%M:%SZ}")
+            self.before = _state(self.store)
+        except BaseException:
+            self.lock.unlink(missing_ok=True)
+            raise
         return self
 
     def __exit__(self, kind, error, trace):
@@ -86,6 +93,13 @@ class Run:
                     "files_touched": touched, "rows_added": {name: n for name, n in rows.items() if n}}
         folder = self.store / "runs"
         folder.mkdir(exist_ok=True)
-        path = folder / f"{self.started:%Y%m%dT%H%M%SZ}.json"
-        path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        return path
+        text = json.dumps(manifest, indent=2, ensure_ascii=False) + "\n"
+        for n in range(1, 1000):                           # never replace the record of an earlier pass
+            path = folder / f"{self.started:%Y%m%dT%H%M%S%fZ}{'' if n == 1 else f'-{n}'}.json"
+            try:
+                with path.open("x", encoding="utf-8") as fh:
+                    fh.write(text)
+                return path
+            except FileExistsError:
+                continue
+        raise FileExistsError(f"no free manifest name in {folder}")

@@ -250,6 +250,7 @@ def collect_extras(store: Path, app: dict) -> bool:
 def cmd_cycle(args):
     """Run the cycle, then print the funnel digest, cashflow digest, and a stage → status → reason table LAST."""
     store = Path(args.store).resolve()
+    resolve_app_identity(store)                            # a store that is not one stops here, before a lock is taken
     tee = _Tee(sys.stdout)
     try:
         with Run(store, "collect") as record:

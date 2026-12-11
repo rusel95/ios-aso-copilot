@@ -158,6 +158,36 @@ class RunRecord(unittest.TestCase):
             self.assertFalse((store / ".lock").exists())
             self.assertIn('"failed"', next((store / "runs").glob("*.json")).read_text(encoding="utf-8"))
 
+    def test_a_failure_while_the_lock_is_set_up_does_not_leave_it_behind(self):
+        from aso.run_record import Run
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            with mock.patch("aso.run_record._state", side_effect=PermissionError("denied")):
+                with self.assertRaises(PermissionError):
+                    Run(store, "collect").__enter__()
+            self.assertFalse((store / ".lock").exists())
+
+    def test_two_passes_in_the_same_instant_keep_both_manifests(self):
+        from aso.run_record import Run
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            first, second = Run(store, "collect"), Run(store, "collect")
+            second.started = first.started
+            self.assertNotEqual(first.write(), second.write())
+            self.assertEqual(len(list((store / "runs").glob("*.json"))), 2)
+
+    def test_a_missing_store_is_refused_before_any_lock_is_taken(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp) / "nothing-here"
+            with self.assertRaises(SystemExit):
+                self.collect(empty, [("Never", lambda: True)])
+            self.assertFalse(empty.exists())
+            bare = Path(tmp) / "bare"
+            bare.mkdir()                                       # a folder with no config.md
+            with self.assertRaises(SystemExit):
+                self.collect(bare, [("Never", lambda: True)])
+            self.assertEqual(list(bare.iterdir()), [])
+
 
 class FunnelCache(unittest.TestCase):
     """The daily reports are immutable once published: the skill's collector keeps them per app and asks only for
