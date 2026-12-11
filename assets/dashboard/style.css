@@ -131,6 +131,7 @@ circle.s-rest,rect.s-rest{fill:var(--noeffect)}
 .hyp-list li{border-bottom:1px solid var(--hair)}
 .hyp{width:100%;display:grid;grid-template-columns:52px minmax(0,1fr) 96px 150px 150px;gap:10px;align-items:baseline;
   font:13px var(--text);color:inherit;text-align:left;background:none;border:0;padding:7px 4px;cursor:pointer}
+.hyp.short{grid-template-columns:52px minmax(0,1fr) auto}
 .hyp:hover,.hyp:focus-visible{background:var(--page)}
 .mark{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:400}
 .mark .sq{width:12px;height:12px}

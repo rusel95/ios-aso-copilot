@@ -221,9 +221,11 @@ def read_hypotheses(store: Path, kinds=("H",)):
             if field:
                 key = field.group(1)
                 # frontmatter written from the template keeps its inline "# what this field means"
-                value = re.sub(r"\s+#.*$", "", field.group(2)).strip().strip(">|").strip()
-                meta[key] = value
-            elif key and line.strip():
+                # (`\s*` above has eaten the spaces before a comment that starts the value, so that one is `^#`)
+                value = re.sub(r"\s+#.*$|^#(?:\s.*)?$", "", field.group(2)).strip()
+                # `>` or `|` alone opens a block and is no value; at the end of prose ("Continue >") it is text
+                meta[key] = "" if re.fullmatch(r"[>|][+-]?[1-9]?", value) else value
+            elif key and line.strip() and not re.match(r"\s*#(\s|$)", line):    # a `# ` line is the scaffold's guidance, not text
                 meta[key] = (meta[key] + " " + line.strip()).strip()
         meta["_path"] = path.name
         if not (meta.get("id") or "").strip():

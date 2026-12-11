@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import re
 from pathlib import Path
 
 from aso.ledger_state import hypothesis_states, priority
@@ -9,22 +10,31 @@ from aso.ranks import band_of, brand_hit, coverage, demand_label, movers, series
 from aso.store import (PROBLEMS, demand_lookup, print_problems, read_brand_tokens, read_hypotheses, read_markets,
                        read_ranks)
 
-NO_BASKET = {"funnel": "funnel — not rank-measured", "no-markets": "no `markets:`",
-             "no-queries": "no `queries:` — unjudgeable"}
+NO_BASKET = {"funnel": "funnel — not rank-measured", "channel": "channel — not rank-measured",
+             "no-markets": "no `markets:`", "no-queries": "no `queries:` — unjudgeable"}
+ROWS_FIRST = ("due", "open", "not-shipped", "judged")      # what to judge, what runs, what waits to ship, what is closed
+SHIPS_FIRST = ("staged", "queued", "draft", "idea")        # among those not shipped: the nearest to the store first
 
 
-def section_a(hyps, pairs, markets, empty=frozenset(), as_of=None):
+def section_a(hyps, pairs, markets, empty=frozenset(), as_of=None, every=False):
+    """Prints one row a hypothesis that still asks for something, each with what it is named for; returns the counts.
+    A judged one asks for nothing: it is counted by verdict, and listed only with `every`."""
     as_of = as_of or dt.date.today()
     print("\n## A · Hypothesis ledger — close before proposing\n")
-    print("| ID | Markets | Live since | Window | State | Its own basket ↑/↓/→ | Action |")
-    print("|---|---|---|---|---|---|---|")
-    counts = {"judged": 0, "due": 0, "open": 0, "not-shipped": 0}
-    for s in hypothesis_states(hyps, pairs, empty, as_of):
+    print("| ID | What | Markets | Live since | Window | State | Its own basket ↑/↓/→ | Action |")
+    print("|---|---|---|---|---|---|---|---|")
+    counts, verdicts = {"judged": 0, "due": 0, "open": 0, "not-shipped": 0}, {}
+    for s in sorted(hypothesis_states(hyps, pairs, empty, as_of), key=lambda s: (
+            ROWS_FIRST.index(s["state"]), SHIPS_FIRST.index(s["status"]) if s["status"] in SHIPS_FIRST else len(SHIPS_FIRST), s["id"])):
         counts[s["state"]] += 1
         if s["state"] == "judged":
+            word = (re.match(r"[a-z-]+", s["verdict"].lower()) or [s["verdict"]])[0]      # "withheld: no reads" is a withheld
+            verdicts[word] = verdicts.get(word, 0) + 1
+            if not every:
+                continue
             state, action = f"judged: {s['verdict']}", "closed"
         elif s["state"] == "not-shipped":
-            state, action = "not shipped", "ship it or drop it"
+            state, action = "not shipped" + (f" ({s['status']})" if s["status"] else ""), "ship it or drop it"
         elif s["state"] == "due":
             state, action = f"DUE ({s['age_days']}d ≥ {s['window']}d)", "judge now"
         else:
@@ -35,10 +45,13 @@ def section_a(hyps, pairs, markets, empty=frozenset(), as_of=None):
         else:
             keys = (f"{b['up']} / {b['down']} / {b['flat']}" + (f" (+{b['unpaired']} unpaired)" if b["unpaired"] else "")
                     + (f" (+{b['unmeasurable']} zero-result: unmeasurable)" if b["unmeasurable"] else ""))
-        print(f"| {s['id']} | {','.join(s['markets']) or '—'} | {s['live'] or '—'} | "
+        print(f"| {s['id']} | {s['title'] or '—'} | {','.join(s['markets']) or '—'} | {s['live'] or '—'} | "
               f"{s['window']}d | {state} | {keys} | {action} |")
     print(f"\n{counts['judged']} judged · {counts['due']} due · {counts['open']} open · "
           f"{counts['not-shipped']} not shipped")
+    if verdicts and not every:
+        print("Judged ones are not listed: " + " · ".join(f"{n} {word}" for word, n in sorted(verdicts.items(), key=lambda v: (-v[1], v[0])))
+              + ". `--all` lists them.")
     return counts
 
 
@@ -113,11 +126,11 @@ def section_c(pairs, markets, hyps, limit, brand, demand=None):
     return scored
 
 
-def report(store: Path, limit: int, as_of=None):
+def report(store: Path, limit: int, as_of=None, every=False):
     as_of = as_of or dt.date.today()
     PROBLEMS.clear()
     rows = read_ranks(store, as_of)           # what the store held on that day: B, C and the coverage line replay too
-    markets, hyps = read_markets(store), read_hypotheses(store)
+    markets, hyps = read_markets(store), read_hypotheses(store, kinds=("H", "C"))     # the page counts both; so does this
     pairs = series(rows)
     seen = coverage(rows)
     dates = sorted({r["date"] for r in rows})
@@ -142,7 +155,7 @@ def report(store: Path, limit: int, as_of=None):
               "not a bug.")
     print_problems()
     brand = read_brand_tokens(store)
-    section_a(hyps, pairs, markets, empty, as_of)
+    section_a(hyps, pairs, markets, empty, as_of, every)
     section_b(pairs, markets, limit, brand)
     section_c(pairs, markets, hyps, limit, brand, demand_lookup(store, as_of))
 

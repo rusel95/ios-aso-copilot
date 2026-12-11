@@ -133,7 +133,7 @@ ASO.pages["#/keywords"] = function (payload, today) {
     }).join("") + '</dl><p class="meta">First read against the latest, per key. ' + entered + " entered the ranking · " + exited +
     " fell out of depth.</p></section></div>";
 
-  out += '<section class="block">\n<h2>Every tracked key</h2><p class="meta">' + payload.keys.keys.length + " keys on " + payload.keys.dates.length +
-    " sweep dates</p>" + ASO.keyTable(payload) + "</section>";
+  out += '<section class="block">\n<h2>Every tracked key</h2><details><summary>' + payload.keys.keys.length + " keys on " + payload.keys.dates.length +
+    " sweep dates</summary>" + ASO.keyTable(payload) + "</details></section>";
   return out;
 };

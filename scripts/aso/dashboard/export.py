@@ -80,7 +80,9 @@ def hypotheses(store: Path, as_of: dt.date) -> dict:
         out.append({
             "id": s["id"],
             "kind": "C" if channel else "H",
-            "title": re.sub(r"^[A-Z]\d+-", "", Path(h["_path"]).stem).replace("-", " "),
+            "title": s["title"],
+            "change": (h.get("change") or "").strip() or None,           # what was changed, and why it should work:
+            "mechanism": (h.get("mechanism") or "").strip() or None,     # without them a verdict says nothing to a reader
             "markets": s["markets"],
             "queries": queries,
             "status": (h.get("status") or "").strip() or None,
@@ -303,8 +305,8 @@ def run(store: Path, as_of: dt.date, check_only: bool = False, rewind: bool = Fa
         print(f"FAIL check: {', '.join(differ)}" if differ else f"PASS check ({len(files)} files)")
         return 1 if differ else 0
     done = write(store, files)
-    for path in sorted(files):
-        print(("WROTE " if path in done["written"] else "SAME ") + path)
+    for path in done["written"]:          # a file that did not change is counted in the last line, not named
+        print("WROTE " + path)
     for path in done["removed"]:
         print(f"REMOVED {path}")
     print(done["state"])

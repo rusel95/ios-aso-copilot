@@ -13,7 +13,36 @@ window; a day already gone by is marked `(missed)`, and a window judged on misse
 
 ## What an answer holds, in order
 
-For status and full-audit answers, use these sections in this order: **Store Funnel & ASC Analytics (impressions, views, downloads, CVR); RevenueCat & Cashflow (Gross, Net of Tax, Proceeds vs Apple Ads Spend); A · what is already live and what happened to it; B · what moved; C · what to do next.** Include only the requested scope and cite each decision-relevant fact with its provenance tag. **Do not draft a new hypothesis before the live funnel metrics, cashflow, and section A are on screen.** Proposing while live experiments sit unjudged is exactly how a store accumulates 21 open hypotheses and zero verdicts; the ledger exists to make that state visible instead of comfortable.
+The reader asks three things, in this order, and the answer opens with them. The numbers come after, as context.
+
+1. **What was tried and what came of it.** One entry for every hypothesis judged in this run, and one for every
+   hypothesis still `due`: what was changed (`change`), what was predicted, what was read inside the window, the
+   verdict and the one reason for it. A `due` one that cannot be judged names the evidence it lacks. Then one line of
+   counts by verdict for the rest of the ledger (section A prints it; `--all` lists them).
+2. **What is running.** Each `open` hypothesis: what was changed, the day it went live, the day its window ends, how
+   its basket stands so far. No verdict before the window ends.
+3. **What is next.** The hypotheses written and not shipped, nearest to the store first (`staged`, `queued`,
+   `draft`), each with what it changes and what it waits for; then the ones this run proposes. A run that proposes
+   nothing says why.
+
+One entry, as an example to follow (an invented app and invented figures). The verdict comes first: it is what the
+reader looks for. Then what was changed, what was predicted against what was read, the one reason, and what happens
+to the change now.
+
+```text
+H001 · worked · us · live 2026-10-06, window to 2026-10-27
+Changed: the us title leads with "tide tracker".
+Predicted: both queries inside the top 100. Read: tide tracker entered at #40, tide times #120 → #60.
+Why: both keys moved up inside the window and nothing else in the listing changed.
+Now: the title stays.
+```
+
+A hypothesis that did not work is written the same way, with the same weight: `no-effect` and `adverse` are results.
+
+An id alone describes nothing: every hypothesis named in an answer carries what it changes, in words. The page shows
+the same three lists on the Ledger tab (Judge, In flight, Planned), so a reply and the page can be read side by side.
+
+After them, for status and full-audit answers, use these sections in this order: **Store Funnel & ASC Analytics (impressions, views, downloads, CVR); RevenueCat & Cashflow (Gross, Net of Tax, Proceeds vs Apple Ads Spend); A · what is already live and what happened to it; B · what moved; C · what to do next.** Include only the requested scope and cite each decision-relevant fact with its provenance tag. **Do not draft a new hypothesis before the live funnel metrics, cashflow, and section A are on screen.** This is the order of gathering: in the answer, the opening above comes first and these sections follow it. Proposing while live experiments sit unjudged is exactly how a store accumulates 21 open hypotheses and zero verdicts; the ledger exists to make that state visible instead of comfortable.
 
 - **Store Funnel & ASC Analytics (Impressions & Conversion).** Mandatory for every full-cycle audit (`--full`, full cycle). Collects and reports the App Store Connect acquisition funnel:
   - Total Impressions and breakdown by source type (App Store Search, Browse, App Referrer, Web Referrer).
@@ -87,8 +116,8 @@ python3 "$COPILOT" propose --store "$STORE" [--limit 5] [--basket 4] [--as-of YY
 
 `propose` is the deterministic half of generating a hypothesis. It names what is due first, then lists the
 storefronts with no window in flight, best first by net proceeds x unclaimed gain x reach of their strongest key,
-each with the keys to aim at (those Apple lists a demand score for come first: a target needs shown demand), a
-note of any draft there that never shipped, and the `ledger draft` line. The other half is the argument: what
+each with the keys to aim at (those Apple lists a demand score for come first: a target needs shown demand), any
+draft there that never shipped (its id, status and what it changes), and the `ledger draft` line. The other half is the argument: what
 changes, and why that should move these keys. Write it from the store's own figures and save the file under
 `hypotheses/`; a hypothesis about the funnel, the app or the paywall carries `primary_signal: funnel` and
 names the figure in `data/` its prediction is read from.
@@ -97,7 +126,9 @@ names the figure in `data/` its prediction is read from.
 Draft with `python3 "$COPILOT" ledger --store "$STORE" draft --market X --queries "a; b"`. It scaffolds
 only the deterministic half — id, storefront, basket, each query's real baseline, the window dates,
 a kill criterion carrying those numbers, the storefront's net proceeds, and every collision with
-work already in flight or already judged there. **It refuses outright when the store has no
+work already in flight or already judged there, and writes the file into `hypotheses/` (`--out` names another
+place): an id is taken only by a file, so a draft that was printed and not saved would share its id with the next.
+A query is found whatever case the store holds its key in. **It refuses outright when the store has no
 observation for a query in that storefront**, because a hypothesis whose basket is never queried
 cannot be judged, and that refusal is the whole point: the window would otherwise close on nothing.
 `change` and `mechanism` stay blank — a generated mechanism is a guess wearing a hypothesis's

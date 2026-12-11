@@ -11,7 +11,8 @@ import re
 import sys
 from pathlib import Path
 
-from aso.ranks import is_brand, series
+from aso.ledger_state import in_flight, verdict_of
+from aso.ranks import is_brand, loose_index, resolve_key, series, zero_result_keys
 from aso.store import (RANK_HEADER, hyp_markets, print_problems, read_brand_tokens, read_hypotheses, read_markets,
                        read_ranks)
 
@@ -124,9 +125,14 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
     dates the window opens and closes, a kill criterion carrying real numbers, and every collision
     with work already in flight. The argument — change and mechanism — is not scaffolding and is
     left blank on purpose; a generated mechanism is a guess wearing a hypothesis's clothes.
+
+    The draft is written into the store's hypotheses folder unless `out` names another place: an id is taken
+    only by a file there, so two drafts printed and not saved would both be handed the same one, and a draft
+    sent to `out` takes no id (move it into hypotheses/ before drafting the next). A file already there is never replaced.
     """
     as_of = as_of or dt.date.today()
-    pairs, markets, hyps = series(read_ranks(store, as_of)), read_markets(store), read_hypotheses(store)
+    rows = read_ranks(store, as_of)
+    pairs, markets, hyps = series(rows), read_markets(store), read_hypotheses(store)
     market = market.lower()
     queries = [q.strip().lower() for q in queries if q.strip()]
     if not queries:
@@ -142,8 +148,12 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
     # 1. Refuse first, scaffold second. This is the failure this store already has nine of.
     # A row whose only observation is a failed request is a term we tried to look up, not one we
     # measured. Drafting against it opens a window on nothing, same as no row at all.
-    unmeasurable = [q for q in queries
-                    if not any(o["status"] != "error" for o in pairs.get((market, q), []))]
+    # every key the store tracks, the ones Apple returns nothing for too: a query names here the key the ledger will
+    # judge it by, so a spelling that is unmeasurable is refused, not swapped for a measurable look-alike
+    tracked = set(pairs) | set(zero_result_keys(rows))
+    index = loose_index(tracked)
+    key = {q: resolve_key(tracked, index, market, q) for q in queries}     # a key is stored as first written: "Tide Café"
+    unmeasurable = [q for q in queries if not any(o["status"] != "error" for o in pairs.get(key[q], []))]
     if unmeasurable:
         sys.exit(f"Refusing to draft: {market} has no successful observation for {unmeasurable}. Add these to "
                  f"the tracked basket and ingest a snapshot first, or the window closes on nothing. "
@@ -153,14 +163,15 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
               f"cannot be ranked against others by value.", file=sys.stderr)
 
     # 2. Collisions: same storefront in flight, and same query claimed by another hypothesis.
-    inflight = [h for h in hyps if not (h.get("verdict") or "").strip() and market in hyp_markets(h)]
+    inflight = [h for h in hyps if in_flight(h) and market in hyp_markets(h)]
     claimed = {q: h["id"] for h in hyps for q in
                [x.strip().lower() for x in (h.get("queries") or "").split(";") if x.strip()]
                if q in queries}
-    judged = [(h["id"], h.get("verdict")) for h in hyps
-              if (h.get("verdict") or "").strip() and market in hyp_markets(h)]
+    judged = [(h["id"], verdict_of(h)) for h in hyps if verdict_of(h) and market in hyp_markets(h)]
 
-    ids = [int(re.sub(r"\D", "", h.get("id") or "0") or 0) for h in hyps]
+    # an id is held by its file, readable or not: one with broken frontmatter is skipped by the reader and still there
+    held = [int(found[1]) for found in (re.match(r"H(\d+)", p.name) for p in (store / "hypotheses").glob("H[0-9]*.md")) if found]
+    ids = [int(re.sub(r"\D", "", h.get("id") or "0") or 0) for h in hyps] + held
     hid = f"H{max(ids + [0]) + 1:03d}"
     opens, closes = as_of, as_of + dt.timedelta(days=window)
 
@@ -170,13 +181,13 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
              "mechanism: >", "  # WHY that should move these queries. The causal story, not the hope.",
              "prediction: >", "  # A number and a date, per query. Baselines are listed below."]
     for q in queries:
-        obs = pairs[(market, q)][-1]
+        obs = pairs[key[q]][-1]
         pos = obs["position"] if obs["position"] is not None else f"beyond depth {obs['depth'] or '?'}"
         lines.append(f"  #   {q}: now {pos} (observed {obs['date']}, {obs['provider']}, "
                      f"status {obs['status']})")
     worst = "; ".join(
-        f"{q} not better than {pairs[(market, q)][-1]['position']}"
-        if pairs[(market, q)][-1]["position"] is not None else f"{q} still beyond depth"
+        f"{q} not better than {pairs[key[q]][-1]['position']}"
+        if pairs[key[q]][-1]["position"] is not None else f"{q} still beyond depth"
         for q in queries)
     lines += ["kill_criterion: >",
               f"  On {closes.isoformat()}, measured the same way: {worst}.",
@@ -195,16 +206,25 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
         lines.append("\nIn flight in this storefront right now: " + ", ".join(h["id"] for h in inflight)
                      + ". Two changes to one storefront inside one window cannot be told apart — "
                      "record this as a confound or wait.")
+    unshipped = [h for h in hyps if market in hyp_markets(h) and not verdict_of(h) and not in_flight(h)]
+    if unshipped:
+        lines.append("\nWritten for this storefront and not shipped: " + ", ".join(f"{h['id']} ({h.get('status') or 'no status'})" for h in unshipped)
+                     + ". Ship or revise it rather than writing a second one.")
     if claimed:
         lines.append("\nQueries already claimed by another hypothesis: "
                      + ", ".join(f"{q} → {i}" for q, i in claimed.items())
                      + ". Sharing a query means neither verdict is attributable.")
     text = "\n".join(lines) + "\n"
-    if out:
-        out.write_text(text, encoding="utf-8")
-        print(f"drafted {hid} → {out}")
-    else:
-        print(text)
+    if not out:
+        slug = re.sub(r"[^\w]+", "-", queries[0]).strip("-")      # not inside the f-string: a backslash there needs Python 3.12
+        out = store / "hypotheses" / f"{hid}-{market}-{slug}.md"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with out.open("x", encoding="utf-8") as new:               # created, never written over a file that is there
+            new.write(text)
+    except FileExistsError:
+        sys.exit(f"Refusing to draft: {out} already exists.")
+    print(f"drafted {hid} → {out}")
     return hid
 
 

@@ -91,7 +91,7 @@ triggers:
   - окупність
 argument-hint: "[collect | export | build | check | due | status | brief | ledger | radar | keywords | ads | rc | funnel | reviews | ga | telemetry | google | charts | campaign | info] [flags]"
 metadata:
-  version: 3.1.0
+  version: 3.2.0
 ---
 
 # iOS ASO Copilot
@@ -183,7 +183,7 @@ Publishing is an action, `ios-aso-copilot publish`, with the owner's go: `refere
 
 `ios-aso-copilot due` lists the rank reads the live hypotheses need at the end of their windows. The ledger
 report gives A (what is live and what happened to it), B (what moved, per key), C (what to do next). Answer
-in this order: store funnel, cashflow, A, B, C. A `due` hypothesis is judged this run or its missing
+first: what worked, what runs, what is next. A `due` hypothesis is judged this run or its missing
 evidence is named. No command writes a verdict: you do, against the evidence table in
 `references/aso-loop.md`, and an `adverse` verdict names the revert. Rules: `references/judge.md`.
 
@@ -196,7 +196,7 @@ screen: proposing while live experiments sit unjudged is how a store gathers ope
 1. `ios-aso-copilot propose` lists the storefronts free to start a rank hypothesis, by money at stake, each with
    its basket (keys Apple lists demand for first) and the line that drafts it. A storefront with a window in
    flight is left out; a draft that never shipped is named, to be shipped or revised rather than written twice.
-2. Run the draft line for the best ones. It fills in the id, the baselines, the window and a kill criterion, and
+2. Run the draft line for the best ones. It writes the file: id, baselines, window, a kill criterion, and
    refuses a basket the store has never read. `change` and `mechanism` are yours: argue them from what the data
    shows (the keys' movement, the demand trend, the storefront's funnel), never from a guessed phrase.
 3. Look beyond rank: a storefront with impressions and few page views, an in-app step that loses most users, a
