@@ -121,6 +121,19 @@ class Frontmatter(unittest.TestCase):
             self.assertEqual((h["change"], h["mechanism"], h["prediction"]), ("Use the CTA Continue >", "folded on two lines", "top 10"))
 
 
+    def test_the_scaffolds_guidance_comments_are_no_text(self):
+        import tempfile
+        from pathlib import Path as P
+        with tempfile.TemporaryDirectory() as tmp:
+            (P(tmp) / "hypotheses").mkdir()
+            (P(tmp) / "hypotheses" / "H001-x.md").write_text(
+                "---\nid: H001\nmarkets: us\nqueries: a\nchange: >\n  # WHAT changes\nmechanism:   # WHY it moves\n"
+                "prediction: >\n  # A number and a date\n  #   a: now 40\n  top 10\n---\n", encoding="utf-8")
+            (P(tmp) / "hypotheses" / "H002-y.md").write_text(
+                "---\nid: H002\nmarkets: us\nqueries: a\nchange: >\n  #1 on the title\n---\n", encoding="utf-8")
+            first, second = read_hypotheses(P(tmp))
+            self.assertEqual((first["change"], first["mechanism"], first["prediction"]), ("", "", "top 10"))
+            self.assertEqual(second["change"], "#1 on the title")      # a `#` with no space after it is text
 class Closed(unittest.TestCase):
     def test_an_abandoned_hypothesis_is_closed_not_waiting_to_ship(self):
         dropped = {"id": "H900", "markets": "us", "queries": "moon phase", "status": "abandoned", "_path": "H900-us-dropped-idea.md"}

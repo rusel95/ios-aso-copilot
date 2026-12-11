@@ -116,6 +116,27 @@ class DraftCommand(unittest.TestCase):
             self.assertEqual(broken.read_text(encoding="utf-8"), "notes, never finished\n")
             self.assertTrue((store / "hypotheses" / "H009-us-moon-phase.md").is_file())
 
+    def test_a_draft_that_never_shipped_is_named_in_the_new_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = copy_store(tmp)
+            code, out, err = self.draft(store, "us", "moon phase")
+            self.assertEqual(code, 0, out + err)
+            text = (store / "hypotheses" / "H008-us-moon-phase.md").read_text(encoding="utf-8")
+            self.assertIn("not shipped: H007 (draft)", text)               # beside the window in flight, which is named apart
+            self.assertIn("In flight in this storefront right now: H006", text)
+            self.assertNotIn("In flight in this storefront right now: H006, H007", text)
+    def test_an_out_file_is_never_written_over(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store, out_path = copy_store(tmp), Path(tmp) / "elsewhere" / "draft.md"
+            code, out, err = run("ledger.py", "--store", str(store), "--as-of", "2026-11-14", "draft", "--market", "us",
+                                 "--queries", "moon phase", "--out", str(out_path))
+            self.assertEqual(code, 0, out + err)
+            first = out_path.read_text(encoding="utf-8")
+            code, out, err = run("ledger.py", "--store", str(store), "--as-of", "2026-11-14", "draft", "--market", "us",
+                                 "--queries", "tide times", "--out", str(out_path))
+            self.assertNotEqual(code, 0)
+            self.assertIn("already exists", err)
+            self.assertEqual(out_path.read_text(encoding="utf-8"), first)
     def test_a_query_names_the_key_the_ledger_judges_not_a_measurable_look_alike(self):
         """`tide café` returns nothing and `Tide Café` has a position: the lowercase query is the first key, and unmeasurable."""
         with tempfile.TemporaryDirectory() as tmp:

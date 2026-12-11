@@ -64,6 +64,14 @@ class PageCase(unittest.TestCase):
         return found.group(1)
 
 
+class ShippingOrder(unittest.TestCase):
+    def test_the_page_and_the_report_order_what_is_not_shipped_alike(self):
+        """The page reads only exported JSON, so the order lives on both sides: this keeps the two lists one."""
+        from aso.ledger_report import SHIPS_FIRST
+        js = (ROOT / "assets" / "dashboard" / "js" / "20-ledger.js").read_text(encoding="utf-8")
+        found = re.search(r"ASO\.SHIPS = \[([^\]]*)\]", js)
+        self.assertIsNotNone(found)
+        self.assertEqual(tuple(re.findall(r'"([^"]+)"', found.group(1))), SHIPS_FIRST)
 class Shell(PageCase):
     def test_escape(self):
         self.assertEqual(self.js("ASO.esc('<b>x</b> & \"y\"')"), "&lt;b&gt;x&lt;/b&gt; &amp; &quot;y&quot;")

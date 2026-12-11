@@ -127,7 +127,8 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
     left blank on purpose; a generated mechanism is a guess wearing a hypothesis's clothes.
 
     The draft is written into the store's hypotheses folder unless `out` names another place: an id is taken
-    only by a file, so two drafts printed and not saved would both be handed the same one.
+    only by a file there, so two drafts printed and not saved would both be handed the same one, and a draft
+    sent to `out` takes no id (move it into hypotheses/ before drafting the next). A file already there is never replaced.
     """
     as_of = as_of or dt.date.today()
     rows = read_ranks(store, as_of)
@@ -205,22 +206,24 @@ def draft(store: Path, market: str, queries: list, window: int, out: Path | None
         lines.append("\nIn flight in this storefront right now: " + ", ".join(h["id"] for h in inflight)
                      + ". Two changes to one storefront inside one window cannot be told apart — "
                      "record this as a confound or wait.")
+    unshipped = [h for h in hyps if market in hyp_markets(h) and not verdict_of(h) and not in_flight(h)]
+    if unshipped:
+        lines.append("\nWritten for this storefront and not shipped: " + ", ".join(f"{h['id']} ({h.get('status') or 'no status'})" for h in unshipped)
+                     + ". Ship or revise it rather than writing a second one.")
     if claimed:
         lines.append("\nQueries already claimed by another hypothesis: "
                      + ", ".join(f"{q} → {i}" for q, i in claimed.items())
                      + ". Sharing a query means neither verdict is attributable.")
     text = "\n".join(lines) + "\n"
-    if out:
-        out.write_text(text, encoding="utf-8")
-    else:
+    if not out:
         slug = re.sub(r"[^\w]+", "-", queries[0]).strip("-")      # not inside the f-string: a backslash there needs Python 3.12
         out = store / "hypotheses" / f"{hid}-{market}-{slug}.md"
-        out.parent.mkdir(parents=True, exist_ok=True)
-        try:
-            with out.open("x", encoding="utf-8") as new:           # created, never written over a file that is there
-                new.write(text)
-        except FileExistsError:
-            sys.exit(f"Refusing to draft: {out} already exists.")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with out.open("x", encoding="utf-8") as new:               # created, never written over a file that is there
+            new.write(text)
+    except FileExistsError:
+        sys.exit(f"Refusing to draft: {out} already exists.")
     print(f"drafted {hid} → {out}")
     return hid
 
