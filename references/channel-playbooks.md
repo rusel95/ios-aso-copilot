@@ -83,8 +83,9 @@ App Store: https://apps.apple.com/app/id<APP_ID>?ct=reddit_iosapps_abc
 
 ## 2. Threads & Twitter/X: Visual Hooks & The Anti-iCloud Tax
 
-> Threads posting is its own skill, `threads-posting`, kept in the app repo. Use it to plan, draft or publish on Threads;
-> its link rules win over the angles below, which only feed a `C<NNN>` hypothesis.
+> When the app repo has a `threads-posting` skill (kept there, beside `marketing/social/`), use it to plan, draft or publish on
+> Threads; its link rules win over the angles below, which only feed a `C<NNN>` hypothesis. Without it, social posting stays
+> fenced as in `references/commands.md`: draft, and the developer publishes.
 On microblogging platforms, attention spans are 2 seconds. The winning angle is financial relief + visual proof.
 
 ### Angle 1: "The Anti-iCloud Tax"
