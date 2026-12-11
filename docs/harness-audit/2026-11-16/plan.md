@@ -53,7 +53,7 @@ Evidence base: static scan and walkthrough of the pull-request branch; one 22 MB
 ## Remove or trim
 
 - `scripts/measure_velocity.py` (318 lines): named nowhere in `SKILL.md`, references, README, tests or `copilot.py`, and `scripts/global_velocity_audit.py` does the same job and is the one README advertises. Delete it; confirm with `grep -r measure_velocity` and the unit tests (check A-D6).
-- `.claude/launch.json`: tracked, points at a temporary folder of the build session (`/private/tmp/...`), and serves nothing in a clone. Delete it and add `.claude/` to `.gitignore`. Nothing depends on it.
+- `.claude/launch.json`: tracked, points at a temporary folder of the build session (a scratch folder of that machine), and serves nothing in a clone. Delete it and add `.claude/` to `.gitignore`. Nothing depends on it.
 - Fixed popularity bands and the white-noise tiers in `references/judge.md:119-125`: covered by fix 3.
 
 ## Measure before deciding
