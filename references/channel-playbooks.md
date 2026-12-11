@@ -104,7 +104,7 @@ On microblogging platforms, attention spans are 2 seconds. The winning angle is 
 - **Post**: one real number from your own account or funnel, what you concluded, a closing question. The tracked link goes in the
   first reply or the bio, not the post.
 - **Measure**: ≥3 replies carrying a concrete practice plus clicks on the token, counted by hand; a generic "nice" does not count.
-  Installs are a bonus.
+  Installs are a bonus. Revenue and funnel figures are the owner's business data, on X as well as Threads: draft them, the owner decides which are published.
 
 ---
 
