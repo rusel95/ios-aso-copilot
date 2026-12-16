@@ -106,6 +106,7 @@ nothing, so the first pass of an old app is long and every later one is short.
 | Revenue, cashflow | the subscription provider's whole history | asked from the first release day |
 | Apple Ads results | day by day, ninety days a request | asked in pieces from the first release day; stored without a subscription provider too |
 | In-app weeks | from the first daily events table of the BigQuery export | every week the tables hold whole; a week before the first table is not asked and is never a week of zeros |
+| Acquisition by source | the same BigQuery tables | `acquisition.*` rows beside the in-app weeks (Apple Ads vs organic, with trials and buyers); an older week gets the section alone: `references/bigquery-telemetry.md` §5 |
 | Ratings, chart positions | none: Apple gives the present only | one row a pass, from the first pass on |
 | Releases | the live version's release day only | one row the first time a version is seen live |
 
@@ -232,3 +233,17 @@ unjoined totals. Do not diagnose a bottleneck from a generic benchmark.
    request status and app identity. Keep new discovery queries separate from paired comparisons.
 
 The judging steps are in `references/judge.md`; the steps that change something are in `references/actions.md`.
+
+## Beside the website (web-seo-copilot)
+
+The app's store says where new *people* came from; the site's store (`marketing/web`, `web-seo-copilot`) says what
+the *website* did: Google shown and clicked, visits, App Store taps, assistant mentions. They are two stores with two
+collectors and no shared id, so read them in the same Monday sitting and copy nothing between them:
+
+1. `python3 "$COPILOT" collect --store "$STORE"` for the app side (this includes the acquisition rows).
+2. `webseo collect`, then `webseo numbers` for the site side (`web-seo-copilot` `SKILL.md`; it needs the app repo's
+   `.venv`). The site's number that meets the app's is `web_referrer` downloads in the funnel weeks (Apple's count of
+   store visits that came from a web page) against the site's `app_store_click` taps in `web/metrics/visits.csv`.
+3. A young site has small numbers. Judge it by its own ladder (reachable, understood, relevant, trusted, clicked,
+   converted), not against the app's volumes, and say how old the site is when a number is small.
+
