@@ -37,12 +37,30 @@ Breakdown of paywall performance by trigger context (`entry` parameter):
 - `soft`: Dismissible optional paywalls.
 Calculates unique paywall viewers, purchase attempts, completed buyers, and true CVR by entry point.
 
+### 5. Acquisition source (stored by week as `acquisition.*`)
+Who the new people are, split into **Apple Ads** and **organic**. Firebase writes a `firebase_campaign` event from Apple's
+AdServices token for an ad install; a person without one is organic (search, Browse, another app, the website, a
+friend). It is stored with the in-app weeks in `telemetry.csv`, for each of `apple_ads` and `organic`: `<src>_users`,
+`<src>_trials` (`trial_reminder_scheduled`), `<src>_purchased` (`purchase_finished`, `result = 'purchased'`),
+`<src>_user_share` (of everyone new that week) and `<src>_purchased_share` (of that source's own people).
+- A person is counted in the week of their first open; the attribution event is read two days past the week because
+  it can land the day after. A trial or a purchase counts only until the week's end, so a late converter is not in the
+  row: read the shares as a floor and a trend, never as lifetime conversion. A closed week is stored once.
+- TestFlight (`install_source = manual_install`) and App Review look-alikes (under a second of use and never reached the
+  app) are left out, as the project's funnel script does. `**Firebase Bundle ID**` in `config.md` limits the read to the
+  app when the property holds several.
+- Only people whose telemetry is on and who run a real-device release build are in Firebase. Compare the source totals
+  with Apple Ads' own installs before trusting the split (about 92% on the first read of one app).
+- Firebase and RevenueCat share no user id, so revenue by source is an estimate (crossing countries), not a join. Say so.
+- A week stored before this section existed gets this section alone on the next pass.
+
 ## Configuration & Safety
 
 In `$STORE/config.md`, ensure the following are declared:
 ```markdown
 **Firebase Project ID**: <gcp-project-id>
 **GA4 Property ID**: <numeric-property-id>
+**Firebase Bundle ID**: <app bundle id>   (optional; restricts the acquisition read to this app)
 ```
 
 When executing BigQuery queries via CLI or scripts, mandatory attribution must always be applied:
