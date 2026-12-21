@@ -71,6 +71,8 @@ In `$STORE/config.md`, ensure the following are declared:
 `<app bundle id>` template, or `TODO`, it means every app in the property; anything else that is not a bare identifier
 stops the weekly run with a message. Set, it limits every weekly in-app count (funnel, compression, monetization and
 acquisition), so the rows of one week describe one app.
+Rows already stored are not rewritten when the id is added later: for a property with several apps, delete the weeks
+from `metrics/telemetry.csv` and collect again so every row of a week is of the same app.
 
 When executing BigQuery queries via CLI or scripts, mandatory attribution must always be applied:
 - Environment variable: `CLOUDSDK_METRICS_ENVIRONMENT="... datacloud.antigravity"`

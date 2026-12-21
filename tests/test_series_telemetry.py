@@ -161,7 +161,7 @@ class BundleId(unittest.TestCase):
         self.assertEqual(telemetry.bundle_id("`com.example.App`"), "com.example.App")
 
     def test_anything_else_is_refused(self):
-        for text in ("com.example.App (optional; restricts the read)", "x' OR '1'='1"):
+        for text in ("com.example.App (optional; restricts the read)", "x' OR '1'='1", "<com.example.app>"):
             with self.assertRaises(ValueError):
                 telemetry.bundle_id(text)
 

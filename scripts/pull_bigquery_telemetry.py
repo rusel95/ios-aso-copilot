@@ -157,10 +157,10 @@ def app_condition(bundle) -> str:
 
 
 def bundle_id(value):
-    """The app bundle id `config.md` names, or None when the line is blank, still the template's `<app bundle id>`, or
+    """The app bundle id `config.md` names, or None when the line is blank, still exactly the template's `<app bundle id>`, or
     `TODO`. Anything else must be an identifier (backticks around it are allowed)."""
     text = (value or "").strip().strip("`").strip()
-    if not text or text.upper() == "TODO" or text.startswith("<"):
+    if not text or text.upper() in ("TODO", "<APP BUNDLE ID>"):
         return None
     app_condition(text)
     return text
