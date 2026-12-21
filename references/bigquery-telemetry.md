@@ -45,7 +45,8 @@ friend). It is stored with the in-app weeks in `telemetry.csv`, for each of `app
 `<src>_user_share` (of everyone new that week) and `<src>_purchased_share` (of that source's own people).
 - A person is counted in the week of their first open; the attribution event is read two days past the week because
   it can land the day after. A trial or a purchase counts only until the week's end, so a late converter is not in the
-  row: read the shares as a floor and a trend, never as lifetime conversion. A closed week is stored once.
+  row: read the shares as a floor and a trend, never as lifetime conversion. The funnel, engine and monetization rows of a closed week are stored once; the acquisition rows can be added to it
+  later (see the last point).
 - TestFlight (`install_source = manual_install`) and App Review look-alikes (under a second of use and never reached the
   app) are left out, as the project's funnel script does. `**Firebase Bundle ID**` in `config.md` limits the read to the
   app when the property holds several (see Configuration below).
@@ -73,6 +74,8 @@ stops the weekly run with a message. Set, it limits every weekly in-app count (f
 acquisition), so the rows of one week describe one app.
 Rows already stored are not rewritten when the id is added later: for a property with several apps, delete the weeks
 from `metrics/telemetry.csv` and collect again so every row of a week is of the same app.
+A bundle id that matches no app in the property stores zeros, and a stored week is not asked for again: if every week
+reads zero, check the id against `app_info.id` in the events tables, then delete those weeks and collect again.
 
 When executing BigQuery queries via CLI or scripts, mandatory attribution must always be applied:
 - Environment variable: `CLOUDSDK_METRICS_ENVIRONMENT="... datacloud.antigravity"`

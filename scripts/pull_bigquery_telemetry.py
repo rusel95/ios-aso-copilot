@@ -222,7 +222,7 @@ def acquisition_by_source(project_id: str, dataset_id: str, start: dt.date, end:
 def analyze_telemetry(project_id: str, dataset_id: str, days: int = 0, start=None, end=None, bundle=None):
     """Funnel, engine and monetization counts for a window. With `start` and `end` it is one period, asked without
     the retention and activity queries, which look across all time and are not stored by week. With `bundle` every
-    count is of that one app."""
+    weekly count is of that one app; the all-time retention and activity queries do not take it."""
     date_filter = date_clause(days, start, end, bundle)
     weekly = bool(start and end)
 
