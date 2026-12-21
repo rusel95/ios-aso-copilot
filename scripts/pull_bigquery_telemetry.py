@@ -146,14 +146,38 @@ def retention_and_activity(project_id: str, dataset_id: str, overview: dict):
     return retention, activity_data
 
 
-def date_clause(days: int = 0, start=None, end=None) -> str:
+def app_condition(bundle) -> str:
+    """The condition that keeps one app's events when a Firebase property holds several; "" for no app. The id is
+    written into the query, so anything but an identifier is refused."""
+    if not bundle:
+        return ""
+    if not re.fullmatch(r"[A-Za-z0-9._-]+", bundle):
+        raise ValueError(f"the bundle id {bundle!r} is not an identifier")
+    return f"app_info.id = '{bundle}'"
+
+
+def bundle_id(value):
+    """The app bundle id `config.md` names, or None when the line is blank, still the template's `<app bundle id>`, or
+    `TODO`. Anything else must be an identifier (backticks around it are allowed)."""
+    text = (value or "").strip().strip("`").strip()
+    if not text or text.upper() == "TODO" or text.startswith("<"):
+        return None
+    app_condition(text)
+    return text
+
+
+def date_clause(days: int = 0, start=None, end=None, bundle=None) -> str:
     """The WHERE clause that bounds the daily event tables: one period by its own two days, which gives the same
-    answer whenever it is asked, or the last `days` days counted back from the day of the query."""
+    answer whenever it is asked, or the last `days` days counted back from the day of the query; with `bundle`, one
+    app's events only."""
+    conditions = []
     if start and end:
-        return f'WHERE _TABLE_SUFFIX BETWEEN "{start:%Y%m%d}" AND "{end:%Y%m%d}"'
-    if days > 0:
-        return f'WHERE _TABLE_SUFFIX >= FORMAT_DATE("%Y%m%d", DATE_SUB(CURRENT_DATE(), INTERVAL {days} DAY))'
-    return ""
+        conditions.append(f'_TABLE_SUFFIX BETWEEN "{start:%Y%m%d}" AND "{end:%Y%m%d}"')
+    elif days > 0:
+        conditions.append(f'_TABLE_SUFFIX >= FORMAT_DATE("%Y%m%d", DATE_SUB(CURRENT_DATE(), INTERVAL {days} DAY))')
+    if bundle:
+        conditions.append(app_condition(bundle))
+    return "WHERE " + " AND ".join(conditions) if conditions else ""
 
 
 ACQUISITION_SOURCES = ("apple_ads", "organic")
@@ -163,21 +187,20 @@ def acquisition_by_source(project_id: str, dataset_id: str, start: dt.date, end:
     """The people whose first open fell in [start, end], counted by where they came from. For an ad install Firebase
     writes a `firebase_campaign` event from Apple's AdServices token; everyone else is organic (search, Browse, other
     apps, the website, a friend). Two days past the week are read for that event, because it can land the day after
-    the first open; trials and purchases count to the week's end. TestFlight installs and App Review look-alikes
+    the first open (only a `firebase_campaign` event counts, a `campaign` parameter on any other event does not);
+    trials and purchases count to the week's end. TestFlight installs and App Review look-alikes
     (under a second of use, never reached the app) are left out, as funnel.py does. [{src, users, trials, purchased}]."""
-    if bundle is not None and not re.fullmatch(r"[A-Za-z0-9._-]+", bundle):
-        raise ValueError(f"the bundle id {bundle!r} is not an identifier")
-    only_app = f"AND app_info.id = '{bundle}'" if bundle else ""
+    only_app = f"AND {app_condition(bundle)}" if bundle else ""
     sql = f"""
     WITH e AS (
-      SELECT DISTINCT user_pseudo_id u, event_name n, PARSE_DATE('%Y%m%d', event_date) d, app_info.install_source isrc,
+      SELECT DISTINCT user_pseudo_id u, event_name n, event_timestamp ts, PARSE_DATE('%Y%m%d', event_date) d, app_info.install_source isrc,
         (SELECT value.int_value FROM UNNEST(event_params) WHERE key = 'engagement_time_msec') eng,
         (SELECT value.string_value FROM UNNEST(event_params) WHERE key = 'campaign') camp,
         (SELECT value.string_value FROM UNNEST(event_params) WHERE key = 'result') res
       FROM `{project_id}.{dataset_id}.events_*`
       WHERE _TABLE_SUFFIX BETWEEN '{start:%Y%m%d}' AND '{end + dt.timedelta(days=2):%Y%m%d}' {only_app}
     ), people AS (
-      SELECT u, IF(MAX(camp) IS NULL, 'organic', 'apple_ads') src,
+      SELECT u, IF(LOGICAL_OR(n = 'firebase_campaign' AND camp IS NOT NULL), 'apple_ads', 'organic') src,
         IFNULL(LOGICAL_OR(isrc = 'manual_install'), FALSE) testflight,
         SUM(IF(d <= DATE '{end}', IFNULL(eng, 0), 0)) / 1000 engaged_s,
         COUNTIF(d <= DATE '{end}' AND n IN ('photo_access_granted', 'photo_access_limited', 'control_tapped', 'media_swiped')) > 0 reached,
@@ -193,10 +216,11 @@ def acquisition_by_source(project_id: str, dataset_id: str, start: dt.date, end:
     return run_bq_query(project_id, sql)
 
 
-def analyze_telemetry(project_id: str, dataset_id: str, days: int = 0, start=None, end=None, bundle=None, acquisition=False):
+def analyze_telemetry(project_id: str, dataset_id: str, days: int = 0, start=None, end=None, bundle=None):
     """Funnel, engine and monetization counts for a window. With `start` and `end` it is one period, asked without
-    the retention and activity queries, which look across all time and are not stored by week."""
-    date_filter = date_clause(days, start, end)
+    the retention and activity queries, which look across all time and are not stored by week. With `bundle` every
+    count is of that one app."""
+    date_filter = date_clause(days, start, end, bundle)
     weekly = bool(start and end)
 
     # 1. Overview
@@ -302,8 +326,6 @@ def analyze_telemetry(project_id: str, dataset_id: str, days: int = 0, start=Non
         "activity": activity_data,
         "monetization": monetization_data
     }
-    if acquisition and weekly:
-        result["acquisition"] = acquisition_by_source(project_id, dataset_id, start, end, bundle)
     return result
 
 
@@ -345,9 +367,10 @@ def telemetry_rows(data: dict, week_start: dt.date, captured: str) -> list:
         for count in ("paywall_views", "paywall_users", "purchase_attempts", "purchases_completed", "buyers"):
             add("monetization", f"{name}_{count}", as_number(entry.get(count)))
         add("monetization", f"{name}_buyers_share", as_number(entry.get("buyers")), as_number(entry.get("paywall_users")))
+    answered = data.get("acquisition") is not None          # [] is an answer too: a week nobody new came in is a week of zeros
     people = {slug(r.get("src")): r for r in data.get("acquisition") or []}
     total = sum(as_number(r.get("users")) or 0 for r in people.values())
-    for name in ACQUISITION_SOURCES if total else ():           # the query answered, so a source nobody came from is a zero
+    for name in ACQUISITION_SOURCES if answered else ():    # the query answered, so a source nobody came from is a zero
         users, trials, bought = (as_number(people.get(name, {}).get(k)) or 0 for k in ("users", "trials", "purchased"))
         add("acquisition", f"{name}_users", users)
         add("acquisition", f"{name}_trials", trials)
@@ -377,13 +400,18 @@ def store_weeks(store: Path, project_id: str, dataset_id: str, today: dt.date, l
     """Ask for every closed week the store does not hold yet, newest first, back to the first week the event tables
     hold whole, and append each as it answers; `limit` caps the weeks of one run. A week before the first table has
     no data, which is not a week of zeros, and a week the tables cover in part is not a week: neither is asked for.
-    A week that fails stops the run; the weeks already appended stay. A week stored before the acquisition section
-    existed gets that section alone, from `acq`. Without `run` (the real run) both are the BigQuery ones, for the
-    bundle id the store's config.md names; a caller that passes its own `run` asks for no acquisition unless it
-    passes `acq`. Returns the weeks stored."""
+    A week that fails stops the run; the weeks already appended stay. The acquisition section (from `acq`) is asked
+    for once the tables hold two days past the week, because an attribution can land after the first open; a week
+    stored before that, or before the section existed, gets that section alone on a later pass. Without `run` (the
+    real run) both are the BigQuery ones, for the bundle id the store's config.md names; a caller that passes its
+    own `run` asks for no acquisition unless it passes `acq`. Returns the weeks stored."""
     if run is None:
-        bundle = parse_config(store).get("Firebase Bundle ID")
-        run = functools.partial(analyze_telemetry, bundle=bundle, acquisition=True)
+        try:
+            bundle = bundle_id(parse_config(store).get("Firebase Bundle ID"))
+        except ValueError as exc:
+            print(f"  telemetry: {exc}; fix **Firebase Bundle ID** in config.md (or leave it blank for every app); nothing asked")
+            return []
+        run = functools.partial(analyze_telemetry, bundle=bundle)
         acq = acq or functools.partial(acquisition_by_source, bundle=bundle)
     first, last = (days or table_days)(project_id, dataset_id)
     if first is None:
@@ -396,16 +424,19 @@ def store_weeks(store: Path, project_id: str, dataset_id: str, today: dt.date, l
     week, wanted = monday(today), []
     while week >= first:                                  # the Monday itself must be a day the tables hold
         if closed(week, today) and week + dt.timedelta(days=6) <= last:
+            settled = week + dt.timedelta(days=8) <= last         # the two days an attribution can land late are held too
             if week.isoformat() not in held:
-                wanted.append((week, False))
-            elif acq and week.isoformat() not in has_acquisition:
-                wanted.append((week, True))
+                wanted.append((week, False, settled))
+            elif acq and settled and week.isoformat() not in has_acquisition:
+                wanted.append((week, True, settled))
         week -= dt.timedelta(days=7)
     stored = []
-    for week, only_acquisition in wanted[:limit]:
+    for week, only_acquisition, settled in wanted[:limit]:
         try:
             end = week + dt.timedelta(days=6)
-            data = {"acquisition": acq(project_id, dataset_id, week, end)} if only_acquisition else run(project_id, dataset_id, start=week, end=end)
+            data = {} if only_acquisition else run(project_id, dataset_id, start=week, end=end)
+            if acq and settled:
+                data = dict(data, acquisition=acq(project_id, dataset_id, week, end))
         except RuntimeError as exc:
             print(f"  telemetry: the week of {week} failed ({str(exc).splitlines()[0]}); stopping, {len(stored)} stored")
             break

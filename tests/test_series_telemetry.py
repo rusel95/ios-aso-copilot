@@ -74,7 +74,11 @@ class Acquisition(unittest.TestCase):
         self.assertEqual(rows_by_metric(only_ads)[("acquisition", "organic_users")], (0, ""))
         self.assertEqual(rows_by_metric(only_ads)[("acquisition", "organic_purchased_share")], (0, 0))
         self.assertFalse([r for r in telemetry.telemetry_rows(DATA, WEEK, "x") if r["section"] == "acquisition"])
-        self.assertFalse([r for r in telemetry.telemetry_rows(dict(DATA, acquisition=[]), WEEK, "x") if r["section"] == "acquisition"])
+
+    def test_a_week_nobody_new_came_in_is_a_week_of_zeros_so_it_is_not_asked_again(self):
+        empty = rows_by_metric(telemetry.telemetry_rows(dict(DATA, acquisition=[]), WEEK, "x"))
+        self.assertEqual(empty[("acquisition", "apple_ads_users")], (0, ""))
+        self.assertEqual(empty[("acquisition", "organic_users")], (0, ""))
 
     def test_the_query_bounds_the_week_leaves_out_testflight_and_names_the_app(self):
         asked = []
@@ -85,6 +89,8 @@ class Acquisition(unittest.TestCase):
         self.assertIn("'20261102' AND '20261110'", sql)                  # the week plus the two days an attribution can land late
         self.assertIn("DATE '2026-11-08'", sql)                           # but a trial or a purchase counts only to the week's end
         self.assertIn("manual_install", sql)
+        self.assertIn("n = 'firebase_campaign' AND camp IS NOT NULL", sql)   # a campaign parameter on another event is not an ad
+        self.assertIn("event_timestamp", sql)                                # two same-day events with equal values stay two events
         self.assertIn("app_info.id = 'com.example.App'", sql)
         with self.assertRaises(ValueError):
             telemetry.acquisition_by_source("proj", "data", WEEK, dt.date(2026, 11, 8), bundle="x' OR '1'='1")
@@ -121,7 +127,72 @@ class Acquisition(unittest.TestCase):
         self.assertEqual(second, ["2026-10-26"])                         # then the next week the store never held at all
         self.assertIn(("2026-11-02", "acquisition"), sections)
         full.assert_called_once()                                        # the old week was not re-asked for what it holds
-        self.assertEqual(acq.call_count, 1)
+        self.assertEqual(acq.call_count, 2)                              # the backfill, and the new week's own section
+
+    def test_a_week_whose_attribution_days_are_not_in_yet_is_stored_without_the_section_and_gets_it_later(self):
+        full = mock.Mock(return_value=DATA)
+        acq = mock.Mock(return_value=ACQUISITION)
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            store = copy_store(tmp)
+            path = store / "metrics" / "telemetry.csv"
+            path.unlink(missing_ok=True)
+            today = dt.date(2026, 11, 10)                                # the week of 11-02 ended on the 8th; the tables end on the 9th
+            early = lambda project, dataset: (dt.date(2026, 9, 1), dt.date(2026, 11, 9))
+            telemetry.store_weeks(store, "proj", "data", today, limit=1, run=full, days=early, acq=acq)
+            before = {(r["week_start"], r["section"]) for r in read_csv(path)}
+            acq.assert_not_called()
+            later = telemetry.store_weeks(store, "proj", "data", today, limit=1, run=full, days=COVERED, acq=acq)
+            after = {(r["week_start"], r["section"]) for r in read_csv(path)}
+        self.assertNotIn(("2026-11-02", "acquisition"), before)
+        self.assertIn(("2026-11-02", "funnel"), before)
+        self.assertEqual(later, ["2026-11-02"])
+        self.assertIn(("2026-11-02", "acquisition"), after)
+        full.assert_called_once()
+
+
+class BundleId(unittest.TestCase):
+    def test_blank_template_and_todo_mean_every_app(self):
+        for text in (None, "", "   ", "<app bundle id>", "TODO", "todo"):
+            self.assertIsNone(telemetry.bundle_id(text))
+
+    def test_an_identifier_is_kept_and_backticks_are_dropped(self):
+        self.assertEqual(telemetry.bundle_id("com.example.App"), "com.example.App")
+        self.assertEqual(telemetry.bundle_id("`com.example.App`"), "com.example.App")
+
+    def test_anything_else_is_refused(self):
+        for text in ("com.example.App (optional; restricts the read)", "x' OR '1'='1"):
+            with self.assertRaises(ValueError):
+                telemetry.bundle_id(text)
+
+    def test_the_weekly_run_says_so_and_stops_instead_of_a_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as said:
+            store = copy_store(tmp)
+            with mock.patch.object(telemetry, "parse_config", return_value={"Firebase Bundle ID": "com.x (optional)"}), \
+                    mock.patch.object(telemetry, "run_bq_query") as bq:
+                stored = telemetry.store_weeks(store, "proj", "data", dt.date(2026, 11, 14), days=COVERED)
+        self.assertEqual(stored, [])
+        bq.assert_not_called()
+        self.assertIn("Firebase Bundle ID", said.getvalue())
+
+    def test_a_blank_bundle_in_config_asks_for_every_app(self):
+        asked = []
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            store = copy_store(tmp)
+            (store / "metrics" / "telemetry.csv").unlink(missing_ok=True)
+            with mock.patch.object(telemetry, "run_bq_query", side_effect=lambda project, sql: asked.append(sql) or []), \
+                    mock.patch.object(telemetry, "parse_config", return_value={"Firebase Bundle ID": ""}):
+                telemetry.store_weeks(store, "proj", "data", dt.date(2026, 11, 14), limit=1, days=COVERED)
+        self.assertTrue(asked)
+        self.assertFalse(any("app_info.id" in sql for sql in asked))
+
+    def test_the_app_limits_every_weekly_query_not_only_acquisition(self):
+        asked = []
+        with mock.patch.object(telemetry, "run_bq_query", side_effect=lambda project, sql: asked.append(sql) or []):
+            telemetry.analyze_telemetry("proj", "data", start=WEEK, end=dt.date(2026, 11, 8), bundle="com.example.App")
+        self.assertEqual(len(asked), 4)
+        for sql in asked:
+            self.assertIn("app_info.id = 'com.example.App'", sql)
+            self.assertIn('_TABLE_SUFFIX BETWEEN "20261102" AND "20261108"', sql)
 
 
 class Queries(unittest.TestCase):

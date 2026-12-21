@@ -48,11 +48,15 @@ friend). It is stored with the in-app weeks in `telemetry.csv`, for each of `app
   row: read the shares as a floor and a trend, never as lifetime conversion. A closed week is stored once.
 - TestFlight (`install_source = manual_install`) and App Review look-alikes (under a second of use and never reached the
   app) are left out, as the project's funnel script does. `**Firebase Bundle ID**` in `config.md` limits the read to the
-  app when the property holds several.
+  app when the property holds several (see Configuration below).
 - Only people whose telemetry is on and who run a real-device release build are in Firebase. Compare the source totals
   with Apple Ads' own installs before trusting the split (about 92% on the first read of one app).
 - Firebase and RevenueCat share no user id, so revenue by source is an estimate (crossing countries), not a join. Say so.
-- A week stored before this section existed gets this section alone on the next pass.
+- Only a `firebase_campaign` event marks an ad install; a `campaign` parameter on any other event does not.
+- The week's other rows are stored on the first pass after it closes. The acquisition rows wait until the event tables
+  hold the two days past the week, so they come on a pass two days later. A week stored before that, or before this
+  section existed, gets this section alone on the next pass that finds it settled. A week with no new people that
+  qualify is stored as zeros, so it is not asked for again.
 
 ## Configuration & Safety
 
@@ -60,8 +64,12 @@ In `$STORE/config.md`, ensure the following are declared:
 ```markdown
 **Firebase Project ID**: <gcp-project-id>
 **GA4 Property ID**: <numeric-property-id>
-**Firebase Bundle ID**: <app bundle id>   (optional; restricts the acquisition read to this app)
+**Firebase Bundle ID**: <app bundle id>
 ```
+`Firebase Bundle ID` is optional. Put only the identifier after the colon, nothing else on the line. Left blank, as the
+`<app bundle id>` template, or `TODO`, it means every app in the property; anything else that is not a bare identifier
+stops the weekly run with a message. Set, it limits every weekly in-app count (funnel, compression, monetization and
+acquisition), so the rows of one week describe one app.
 
 When executing BigQuery queries via CLI or scripts, mandatory attribution must always be applied:
 - Environment variable: `CLOUDSDK_METRICS_ENVIRONMENT="... datacloud.antigravity"`

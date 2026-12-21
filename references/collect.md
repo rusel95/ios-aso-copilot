@@ -243,7 +243,7 @@ collectors and no shared id, so read them in the same Monday sitting and copy no
 1. `python3 "$COPILOT" collect --store "$STORE"` for the app side (this includes the acquisition rows).
 2. `webseo collect`, then `webseo numbers` for the site side (`web-seo-copilot` `SKILL.md`; it needs the app repo's
    `.venv`). The site's number that meets the app's is `web_referrer` downloads in the funnel weeks (Apple's count of
-   store visits that came from a web page) against the site's `app_store_click` taps in `web/metrics/visits.csv`.
+   first-time downloads that came from a web page) against the site's `app_store_click` taps in `web/metrics/visits.csv`.
 3. A young site has small numbers. Judge it by its own ladder (reachable, understood, relevant, trusted, clicked,
    converted), not against the app's volumes, and say how old the site is when a number is small.
 
