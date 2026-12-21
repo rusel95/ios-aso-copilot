@@ -187,7 +187,8 @@ def acquisition_by_source(project_id: str, dataset_id: str, start: dt.date, end:
     """The people whose first open fell in [start, end], counted by where they came from. For an ad install Firebase
     writes a `firebase_campaign` event from Apple's AdServices token; everyone else is organic (search, Browse, other
     apps, the website, a friend). Two days past the week are read for that event, because it can land the day after
-    the first open (only a `firebase_campaign` event counts, a `campaign` parameter on any other event does not);
+    the first open (only a `firebase_campaign` event with source `Apple` and medium `search` counts, which is how
+    Google documents an Apple Search Ad install; a tagged universal link carries other values and stays organic);
     trials and purchases count to the week's end. TestFlight installs and App Review look-alikes
     (under a second of use, never reached the app) are left out, as funnel.py does. [{src, users, trials, purchased}]."""
     only_app = f"AND {app_condition(bundle)}" if bundle else ""
@@ -195,12 +196,14 @@ def acquisition_by_source(project_id: str, dataset_id: str, start: dt.date, end:
     WITH e AS (
       SELECT DISTINCT user_pseudo_id u, event_name n, event_timestamp ts, PARSE_DATE('%Y%m%d', event_date) d, app_info.install_source isrc,
         (SELECT value.int_value FROM UNNEST(event_params) WHERE key = 'engagement_time_msec') eng,
-        (SELECT value.string_value FROM UNNEST(event_params) WHERE key = 'campaign') camp,
+        (SELECT value.string_value FROM UNNEST(event_params) WHERE key = 'source') camp_source,
+        (SELECT value.string_value FROM UNNEST(event_params) WHERE key = 'medium') camp_medium,
         (SELECT value.string_value FROM UNNEST(event_params) WHERE key = 'result') res
       FROM `{project_id}.{dataset_id}.events_*`
       WHERE _TABLE_SUFFIX BETWEEN '{start:%Y%m%d}' AND '{end + dt.timedelta(days=2):%Y%m%d}' {only_app}
     ), people AS (
-      SELECT u, IF(LOGICAL_OR(n = 'firebase_campaign' AND camp IS NOT NULL), 'apple_ads', 'organic') src,
+      SELECT u, IF(IFNULL(LOGICAL_OR(n = 'firebase_campaign' AND LOWER(camp_source) = 'apple' AND LOWER(camp_medium) = 'search'), FALSE),
+        'apple_ads', 'organic') src,
         IFNULL(LOGICAL_OR(isrc = 'manual_install'), FALSE) testflight,
         SUM(IF(d <= DATE '{end}', IFNULL(eng, 0), 0)) / 1000 engaged_s,
         COUNTIF(d <= DATE '{end}' AND n IN ('photo_access_granted', 'photo_access_limited', 'control_tapped', 'media_swiped')) > 0 reached,

@@ -52,7 +52,8 @@ friend). It is stored with the in-app weeks in `telemetry.csv`, for each of `app
 - Only people whose telemetry is on and who run a real-device release build are in Firebase. Compare the source totals
   with Apple Ads' own installs before trusting the split (about 92% on the first read of one app).
 - Firebase and RevenueCat share no user id, so revenue by source is an estimate (crossing countries), not a join. Say so.
-- Only a `firebase_campaign` event marks an ad install; a `campaign` parameter on any other event does not.
+- Only a `firebase_campaign` event with source `Apple` and medium `search` marks an ad install (Google documents Apple
+  Search Ad installs that way); a tagged universal link, or a campaign on any other event, stays organic.
 - The week's other rows are stored on the first pass after it closes. The acquisition rows wait until the event tables
   hold the two days past the week, so they come on a pass two days later. A week stored before that, or before this
   section existed, gets this section alone on the next pass that finds it settled. A week with no new people that

@@ -89,7 +89,8 @@ class Acquisition(unittest.TestCase):
         self.assertIn("'20261102' AND '20261110'", sql)                  # the week plus the two days an attribution can land late
         self.assertIn("DATE '2026-11-08'", sql)                           # but a trial or a purchase counts only to the week's end
         self.assertIn("manual_install", sql)
-        self.assertIn("n = 'firebase_campaign' AND camp IS NOT NULL", sql)   # a campaign parameter on another event is not an ad
+        self.assertIn("n = 'firebase_campaign' AND LOWER(camp_source) = 'apple' AND LOWER(camp_medium) = 'search'", sql)
+        self.assertNotIn("key = 'campaign'", sql)                            # a tagged link or another event is not an Apple ad
         self.assertIn("event_timestamp", sql)                                # two same-day events with equal values stay two events
         self.assertIn("app_info.id = 'com.example.App'", sql)
         with self.assertRaises(ValueError):
