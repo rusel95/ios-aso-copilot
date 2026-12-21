@@ -55,6 +55,166 @@ class Rows(unittest.TestCase):
         self.assertEqual(telemetry.telemetry_rows({"funnel": {}, "compression": [], "monetization": []}, WEEK, "x"), [])
 
 
+ACQUISITION = [{"src": "apple_ads", "users": "30", "trials": "3", "purchased": "2"},
+               {"src": "organic", "users": "20", "trials": "1", "purchased": "1"}]
+
+
+class Acquisition(unittest.TestCase):
+    """New people by where they came from: Apple Ads (an AdServices campaign) or organic, with the trials and buyers."""
+
+    def test_each_source_gets_counts_and_the_two_shares(self):
+        found = rows_by_metric(telemetry.telemetry_rows(dict(DATA, acquisition=ACQUISITION), WEEK, "2026-11-10"))
+        self.assertEqual(found[("acquisition", "apple_ads_users")], (30, ""))
+        self.assertEqual(found[("acquisition", "apple_ads_user_share")], (30, 50))      # of everyone new that week
+        self.assertEqual(found[("acquisition", "organic_trials")], (1, ""))
+        self.assertEqual(found[("acquisition", "organic_purchased_share")], (1, 20))    # of that source's own people
+
+    def test_a_source_nobody_came_from_is_a_zero_but_no_answer_is_no_row(self):
+        only_ads = telemetry.telemetry_rows(dict(DATA, acquisition=ACQUISITION[:1]), WEEK, "x")
+        self.assertEqual(rows_by_metric(only_ads)[("acquisition", "organic_users")], (0, ""))
+        self.assertEqual(rows_by_metric(only_ads)[("acquisition", "organic_purchased_share")], (0, 0))
+        self.assertFalse([r for r in telemetry.telemetry_rows(DATA, WEEK, "x") if r["section"] == "acquisition"])
+
+    def test_a_week_nobody_new_came_in_is_a_week_of_zeros_so_it_is_not_asked_again(self):
+        empty = rows_by_metric(telemetry.telemetry_rows(dict(DATA, acquisition=[]), WEEK, "x"))
+        self.assertEqual(empty[("acquisition", "apple_ads_users")], (0, ""))
+        self.assertEqual(empty[("acquisition", "organic_users")], (0, ""))
+
+    def test_the_query_bounds_the_week_leaves_out_testflight_and_names_the_app(self):
+        asked = []
+        with mock.patch.object(telemetry, "run_bq_query", side_effect=lambda project, sql: asked.append(sql) or ACQUISITION):
+            got = telemetry.acquisition_by_source("proj", "data", WEEK, dt.date(2026, 11, 8), bundle="com.example.App")
+        self.assertEqual(got, ACQUISITION)
+        sql = asked[0]
+        self.assertIn("'20261102' AND '20261110'", sql)                  # the week plus the two days an attribution can land late
+        self.assertIn("DATE '2026-11-08'", sql)                           # but a trial or a purchase counts only to the week's end
+        self.assertIn("manual_install", sql)
+        self.assertIn("n = 'firebase_campaign' AND LOWER(camp_source) = 'apple' AND LOWER(camp_medium) = 'search'", sql)
+        self.assertNotIn("key = 'campaign'", sql)                            # a tagged link or another event is not an Apple ad
+        self.assertIn("event_timestamp", sql)                                # two same-day events with equal values stay two events
+        self.assertIn("app_info.id = 'com.example.App'", sql)
+        with self.assertRaises(ValueError):
+            telemetry.acquisition_by_source("proj", "data", WEEK, dt.date(2026, 11, 8), bundle="x' OR '1'='1")
+
+    def test_the_real_run_asks_for_acquisition_and_the_bundle_in_config(self):
+        asked = []
+
+        def fake_bq(project, sql):
+            asked.append(sql)
+            return ACQUISITION if "firebase_campaign" in sql or "campaign" in sql else []
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            store = copy_store(tmp)
+            (store / "metrics" / "telemetry.csv").unlink(missing_ok=True)
+            with mock.patch.object(telemetry, "run_bq_query", side_effect=fake_bq), \
+                    mock.patch.object(telemetry, "parse_config", return_value={"Firebase Bundle ID": "com.example.App"}):
+                stored = telemetry.store_weeks(store, "proj", "data", dt.date(2026, 11, 14), limit=1, days=COVERED)
+            rows = read_csv(store / "metrics" / "telemetry.csv")
+        self.assertEqual(stored, ["2026-11-02"])
+        self.assertIn(("acquisition", "apple_ads_users"), {(r["section"], r["metric"]) for r in rows})
+        self.assertTrue(any("app_info.id = 'com.example.App'" in sql for sql in asked))
+
+    def test_a_week_stored_before_the_section_existed_gets_that_section_alone(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            store = copy_store(tmp)
+            path = store / "metrics" / "telemetry.csv"
+            path.unlink(missing_ok=True)
+            telemetry.append_week(path, telemetry.telemetry_rows(DATA, WEEK, "2026-11-10"))         # an old week: no acquisition
+            old_rows = [r for r in read_csv(path) if r["week_start"] == "2026-11-02"]
+            full = mock.Mock(return_value=DATA)
+            acq = mock.Mock(return_value=ACQUISITION)
+            first = telemetry.store_weeks(store, "proj", "data", dt.date(2026, 11, 14), limit=1, run=full, days=COVERED, acq=acq)
+            second = telemetry.store_weeks(store, "proj", "data", dt.date(2026, 11, 14), limit=1, run=full, days=COVERED, acq=acq)
+            now = read_csv(path)
+            sections = {(r["week_start"], r["section"]) for r in now}
+        self.assertEqual(first, ["2026-11-02"])                          # 11-02 is the newest week, and it lacked the section
+        self.assertEqual(second, ["2026-10-26"])                         # then the next week the store never held at all
+        self.assertIn(("2026-11-02", "acquisition"), sections)
+        self.assertEqual([r for r in now if r["week_start"] == "2026-11-02" and r["section"] != "acquisition"], old_rows)
+        full.assert_called_once()                                        # the old week was not re-asked for what it holds
+        self.assertEqual(acq.call_count, 2)                              # the backfill, and the new week's own section
+
+    def test_a_week_whose_attribution_days_are_not_in_yet_is_stored_without_the_section_and_gets_it_later(self):
+        full = mock.Mock(return_value=DATA)
+        acq = mock.Mock(return_value=ACQUISITION)
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            store = copy_store(tmp)
+            path = store / "metrics" / "telemetry.csv"
+            path.unlink(missing_ok=True)
+            today = dt.date(2026, 11, 10)                                # the week of 11-02 ended on the 8th; the tables end on the 9th
+            early = lambda project, dataset: (dt.date(2026, 9, 1), dt.date(2026, 11, 9))
+            telemetry.store_weeks(store, "proj", "data", today, limit=1, run=full, days=early, acq=acq)
+            before = {(r["week_start"], r["section"]) for r in read_csv(path)}
+            acq.assert_not_called()
+            later = telemetry.store_weeks(store, "proj", "data", today, limit=1, run=full, days=COVERED, acq=acq)
+            after = {(r["week_start"], r["section"]) for r in read_csv(path)}
+        self.assertNotIn(("2026-11-02", "acquisition"), before)
+        self.assertIn(("2026-11-02", "funnel"), before)
+        self.assertEqual(later, ["2026-11-02"])
+        self.assertIn(("2026-11-02", "acquisition"), after)
+        full.assert_called_once()
+
+
+class BundleId(unittest.TestCase):
+    def test_blank_template_and_todo_mean_every_app(self):
+        for text in (None, "", "   ", "<app bundle id>", "TODO", "todo"):
+            self.assertIsNone(telemetry.bundle_id(text))
+
+    def test_an_identifier_is_kept_and_backticks_are_dropped(self):
+        self.assertEqual(telemetry.bundle_id("com.example.App"), "com.example.App")
+        self.assertEqual(telemetry.bundle_id("`com.example.App`"), "com.example.App")
+
+    def test_anything_else_is_refused(self):
+        for text in ("com.example.App (optional; restricts the read)", "x' OR '1'='1", "<com.example.app>"):
+            with self.assertRaises(ValueError):
+                telemetry.bundle_id(text)
+
+    def test_the_weekly_run_says_so_and_stops_instead_of_a_traceback(self):
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as said:
+            store = copy_store(tmp)
+            with mock.patch.object(telemetry, "parse_config", return_value={"Firebase Bundle ID": "com.x (optional)"}), \
+                    mock.patch.object(telemetry, "run_bq_query") as bq:
+                stored = telemetry.store_weeks(store, "proj", "data", dt.date(2026, 11, 14), days=COVERED)
+        self.assertEqual(stored, [])
+        bq.assert_not_called()
+        self.assertIn("Firebase Bundle ID", said.getvalue())
+
+    def test_a_blank_bundle_in_config_asks_for_every_app(self):
+        asked = []
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+            store = copy_store(tmp)
+            (store / "metrics" / "telemetry.csv").unlink(missing_ok=True)
+            with mock.patch.object(telemetry, "run_bq_query", side_effect=lambda project, sql: asked.append(sql) or []), \
+                    mock.patch.object(telemetry, "parse_config", return_value={"Firebase Bundle ID": ""}):
+                telemetry.store_weeks(store, "proj", "data", dt.date(2026, 11, 14), limit=1, days=COVERED)
+        self.assertTrue(asked)
+        self.assertFalse(any("app_info.id" in sql for sql in asked))
+
+    def test_the_app_limits_every_weekly_query_not_only_acquisition(self):
+        asked = []
+        with mock.patch.object(telemetry, "run_bq_query", side_effect=lambda project, sql: asked.append(sql) or []):
+            telemetry.analyze_telemetry("proj", "data", start=WEEK, end=dt.date(2026, 11, 8), bundle="com.example.App")
+        self.assertEqual(len(asked), 4)
+        for sql in asked:
+            self.assertIn("app_info.id = 'com.example.App'", sql)
+            self.assertIn('_TABLE_SUFFIX BETWEEN "20261102" AND "20261108"', sql)
+
+
+class AcquisitionFailure(unittest.TestCase):
+    def test_a_failing_acquisition_query_does_not_hold_back_the_in_app_rows(self):
+        full = mock.Mock(return_value=DATA)
+        acq = mock.Mock(side_effect=RuntimeError("column missing"))
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as said:
+            store = copy_store(tmp)
+            path = store / "metrics" / "telemetry.csv"
+            path.unlink(missing_ok=True)
+            stored = telemetry.store_weeks(store, "proj", "data", dt.date(2026, 11, 14), limit=2, run=full, days=COVERED, acq=acq)
+            sections = {(r["week_start"], r["section"]) for r in read_csv(path)}
+        self.assertEqual(stored, ["2026-11-02", "2026-10-26"])           # the run goes on to the next week
+        self.assertIn(("2026-11-02", "funnel"), sections)
+        self.assertNotIn(("2026-11-02", "acquisition"), sections)
+        self.assertIn("column missing", said.getvalue())
+
+
 class Queries(unittest.TestCase):
     def run_with(self, **window):
         asked = []
