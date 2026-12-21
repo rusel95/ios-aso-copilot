@@ -240,7 +240,8 @@ The app's store says where new *people* came from; the site's store (`marketing/
 the *website* did: Google shown and clicked, visits, App Store taps, assistant mentions. They are two stores with two
 collectors and no shared id, so read them in the same Monday sitting and copy nothing between them:
 
-1. `python3 "$COPILOT" collect --store "$STORE"` for the app side (this includes the acquisition rows).
+1. `python3 "$COPILOT" collect --store "$STORE"` for the app side (this includes the acquisition rows of every week whose tables are complete; the week that just
+   closed gets its acquisition rows on the next Monday's pass).
 2. `webseo collect`, then `webseo numbers` for the site side (`web-seo-copilot` `SKILL.md`; it needs the app repo's
    `.venv`). The site's number that meets the app's is `web_referrer` downloads in the funnel weeks (Apple's count of
    first-time downloads that came from a web page) against the site's `app_store_click` taps in `web/metrics/visits.csv`.

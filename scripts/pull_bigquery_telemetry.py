@@ -190,7 +190,7 @@ def acquisition_by_source(project_id: str, dataset_id: str, start: dt.date, end:
     the first open (only a `firebase_campaign` event with source `Apple` and medium `search` counts, which is how
     Google documents an Apple Search Ad install; a tagged universal link carries other values and stays organic);
     trials and purchases count to the week's end. TestFlight installs and App Review look-alikes
-    (under a second of use, never reached the app) are left out, as funnel.py does. [{src, users, trials, purchased}]."""
+    (under a second of use, never reached the app) are left out, as pull_funnel.py does. [{src, users, trials, purchased}]."""
     only_app = f"AND {app_condition(bundle)}" if bundle else ""
     sql = f"""
     WITH e AS (
@@ -439,7 +439,13 @@ def store_weeks(store: Path, project_id: str, dataset_id: str, today: dt.date, l
             end = week + dt.timedelta(days=6)
             data = {} if only_acquisition else run(project_id, dataset_id, start=week, end=end)
             if acq and settled:
-                data = dict(data, acquisition=acq(project_id, dataset_id, week, end))
+                try:
+                    data = dict(data, acquisition=acq(project_id, dataset_id, week, end))
+                except RuntimeError as exc:
+                    if only_acquisition:
+                        raise
+                    print(f"  telemetry: the acquisition of the week of {week} failed ({str(exc).splitlines()[0]}); "
+                          "its in-app rows are stored, the section waits for the next pass")
         except RuntimeError as exc:
             print(f"  telemetry: the week of {week} failed ({str(exc).splitlines()[0]}); stopping, {len(stored)} stored")
             break

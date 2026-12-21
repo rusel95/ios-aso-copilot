@@ -56,7 +56,8 @@ friend). It is stored with the in-app weeks in `telemetry.csv`, for each of `app
 - Only a `firebase_campaign` event with source `Apple` and medium `search` marks an ad install (Google documents Apple
   Search Ad installs that way); a tagged universal link, or a campaign on any other event, stays organic.
 - The week's other rows are stored on the first pass after it closes. The acquisition rows wait until the event tables
-  hold the two days past the week, so they come on a pass two days later. A week stored before that, or before this
+  hold the two days past the week. On a Monday pass that is never the week that just closed, so its acquisition rows
+  come with the next Monday's pass, a week after its in-app rows. A week stored before that, or before this
   section existed, gets this section alone on the next pass that finds it settled. A week with no new people that
   qualify is stored as zeros, so it is not asked for again.
 

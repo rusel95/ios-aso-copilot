@@ -119,14 +119,17 @@ class Acquisition(unittest.TestCase):
             path = store / "metrics" / "telemetry.csv"
             path.unlink(missing_ok=True)
             telemetry.append_week(path, telemetry.telemetry_rows(DATA, WEEK, "2026-11-10"))         # an old week: no acquisition
+            old_rows = [r for r in read_csv(path) if r["week_start"] == "2026-11-02"]
             full = mock.Mock(return_value=DATA)
             acq = mock.Mock(return_value=ACQUISITION)
             first = telemetry.store_weeks(store, "proj", "data", dt.date(2026, 11, 14), limit=1, run=full, days=COVERED, acq=acq)
             second = telemetry.store_weeks(store, "proj", "data", dt.date(2026, 11, 14), limit=1, run=full, days=COVERED, acq=acq)
-            sections = {(r["week_start"], r["section"]) for r in read_csv(path)}
+            now = read_csv(path)
+            sections = {(r["week_start"], r["section"]) for r in now}
         self.assertEqual(first, ["2026-11-02"])                          # 11-02 is the newest week, and it lacked the section
         self.assertEqual(second, ["2026-10-26"])                         # then the next week the store never held at all
         self.assertIn(("2026-11-02", "acquisition"), sections)
+        self.assertEqual([r for r in now if r["week_start"] == "2026-11-02" and r["section"] != "acquisition"], old_rows)
         full.assert_called_once()                                        # the old week was not re-asked for what it holds
         self.assertEqual(acq.call_count, 2)                              # the backfill, and the new week's own section
 
@@ -194,6 +197,22 @@ class BundleId(unittest.TestCase):
         for sql in asked:
             self.assertIn("app_info.id = 'com.example.App'", sql)
             self.assertIn('_TABLE_SUFFIX BETWEEN "20261102" AND "20261108"', sql)
+
+
+class AcquisitionFailure(unittest.TestCase):
+    def test_a_failing_acquisition_query_does_not_hold_back_the_in_app_rows(self):
+        full = mock.Mock(return_value=DATA)
+        acq = mock.Mock(side_effect=RuntimeError("column missing"))
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()) as said:
+            store = copy_store(tmp)
+            path = store / "metrics" / "telemetry.csv"
+            path.unlink(missing_ok=True)
+            stored = telemetry.store_weeks(store, "proj", "data", dt.date(2026, 11, 14), limit=2, run=full, days=COVERED, acq=acq)
+            sections = {(r["week_start"], r["section"]) for r in read_csv(path)}
+        self.assertEqual(stored, ["2026-11-02", "2026-10-26"])           # the run goes on to the next week
+        self.assertIn(("2026-11-02", "funnel"), sections)
+        self.assertNotIn(("2026-11-02", "acquisition"), sections)
+        self.assertIn("column missing", said.getvalue())
 
 
 class Queries(unittest.TestCase):
